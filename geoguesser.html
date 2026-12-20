@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OMOIDE Geoguesser</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+  :root { --fg:#222; --muted:#666; --line:#ddd; --accent:#2b6cb0; --bg2:#f6f6f6; --ok:#0a7a2f; --ng:#b00020; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color: var(--fg);
+         max-width: 960px; margin: 0 auto; padding: 12px; line-height: 1.6; }
+  h1 { font-size: 1.3rem; margin: 4px 0 8px; } h2 { font-size: 1.1rem; margin: 0 0 8px; }
+  section { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  button { font-size: 1rem; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--accent);
+           background: var(--accent); color: #fff; cursor: pointer; }
+  button.sub { background: #fff; color: var(--accent); }
+  button.warn { background: #fff; color: var(--ng); border-color: var(--ng); }
+  button:disabled { opacity: .5; cursor: default; }
+  input[type=text], select, textarea { font-size: 1rem; padding: 6px 8px; border: 1px solid #bbb; border-radius: 6px; max-width: 100%; }
+  textarea { width: 100%; }
+  .muted { color: var(--muted); font-size: .9rem; } .ok { color: var(--ok); } .ng { color: var(--ng); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--bg2); margin: 2px; font-size: .9rem; }
+  .pill.done { background: #dff3e4; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .card { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+  .card .lab { font-weight: bold; padding: 4px 8px; background: var(--bg2); }
+  .card img, .card .ph { width: 100%; aspect-ratio: 1 / 1; object-fit: contain; background: #eee; display: block; }
+  .card .ph { display: flex; align-items: center; justify-content: center; color: #888; font-size: .9rem; }
+  .card .body { padding: 6px 8px; font-size: .9rem; }
+  .card.mine { outline: 3px solid #f0b429; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  th, td { border: 1px solid var(--line); padding: 4px 6px; vertical-align: top; text-align: left; }
+  th { background: var(--bg2); }
+  .scroll { overflow-x: auto; }
+  .role { font-size: 1.2rem; font-weight: bold; }
+  .role.wolf { color: #a0153e; } .role.fox { color: #c05621; } .role.villager { color: #2f855a; }
+  #msg { position: sticky; top: 0; z-index: 5; }
+  #msg div { padding: 8px 12px; border-radius: 8px; margin-bottom: 8px; }
+  #msg .e { background: #fde8e8; color: var(--ng); } #msg .i { background: #e6f0fb; color: #1a4b80; }
+  .preview img { max-width: 240px; border-radius: 6px; display: block; margin-top: 6px; }
+  .steps { margin: 0; padding-left: 1.4em; } .steps li { color: var(--muted); }
+  .steps li.now { color: var(--fg); font-weight: bold; } .steps li.now::after { content: ' ← いまココ'; color: var(--ng); }
+  .order span { white-space: nowrap; } .order .now { font-weight: bold; text-decoration: underline; } .order .past { color: var(--muted); }
+  details summary { cursor: pointer; font-weight: bold; }
+  section.minor { border-color: #eee; font-size: .8rem; color: var(--muted); padding: 8px 12px; }
+  section.minor .minor-title { font-weight: bold; margin-bottom: 2px; }
+  section.minor input, section.minor button { font-size: .85rem; padding: 3px 8px; }
+  a.btnlink { display: inline-block; font-size: .85rem; padding: 2px 8px; border: 1px solid var(--accent); border-radius: 8px;
+              color: var(--accent); text-decoration: none; margin-left: 4px; }
+  .qrbox { text-align: center; } .qrbox svg { width: min(80vw, 360px); height: auto; }
+  pre.log { background: var(--bg2); padding: 6px; font-size: .8rem; white-space: pre-wrap; }
+  /* ===== デザイン：旅のアルバム（深緑） ===== */
+  :root { --fg:#2f3a33; --muted:#7a857d; --line:#d9e0d6; --accent:#3f6b4f; --bg2:#eef2ea;
+          --paper:#f5f3ea; --sheet:#fdfdf8; --chip:#e4ebdf; --pin:#c9a227;
+          --ok:#5f7f1a; --done:#e9f2cf; }   /* 完了の表示は若草色（基調の深緑と区別） */
+  body { background:var(--paper); }
+  h1, h2, h3, .role, .card .lab { font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP","Noto Serif JP",serif; }
+  h1 { text-align:center; font-size:1.9rem; letter-spacing:.05em; border-bottom:2px solid var(--accent); padding-bottom:6px; }
+  section { background:var(--sheet); border:1px solid var(--line); border-radius:4px; }
+  .cards { gap:18px; padding-top:8px; }
+  .card { position:relative; overflow:visible; display:flex; flex-direction:column; background:#fff; border:none; border-radius:2px;
+          padding:10px 8px 2px; box-shadow:0 2px 6px rgba(40,30,20,.16); }
+  .card img, .card .ph { order:1; } .card .lab { order:2; background:none; text-align:center; font-size:1.1rem; }
+  .card .body { order:3; }
+  .card::before { content:''; position:absolute; top:-7px; left:50%; width:16px; height:16px; margin-left:-8px; border-radius:50%;
+                  background:radial-gradient(circle at 35% 35%, rgba(255,255,255,.75) 0 2px, var(--pin) 3px);
+                  box-shadow:0 2px 3px rgba(0,0,0,.35); z-index:1; }   /* 押しピン */
+  .card.mine { outline:3px solid var(--accent); outline-offset:2px; }
+  .pill { background:var(--chip); } .pill.done { background:var(--done); color:var(--ok); }
+  th { background:var(--chip); }
+  #msg .i { background:var(--chip); color:var(--accent); }
+  .podium { display:flex; justify-content:center; align-items:flex-end; gap:12px; flex-wrap:wrap; margin:8px 0 16px; }
+  .pod { text-align:center; background:var(--sheet); border:1px solid var(--line); border-radius:6px; padding:10px 14px; min-width:130px; }
+  .pod-1 { border:2px solid var(--pin); padding:16px 20px; } .pod-1 .pod-name { font-size:1.5rem; }
+  .pod-rank { font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP",serif; font-weight:bold; color:var(--accent); }
+  .pod-name { font-size:1.2rem; font-weight:bold; } .pod-pt { font-size:1.1rem; }
+  .score-tbl td, .score-tbl th { text-align:center; white-space:nowrap; }   /* スマホでは横にスクロール */
+  .titles { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:10px; }
+  .title-card { background:var(--sheet); border:1px solid var(--line); border-radius:6px; padding:10px 12px; text-align:center; }
+  .title-name { font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP",serif; font-weight:bold; font-size:1.15rem; color:var(--accent); }
+  .title-who { font-size:1.15rem; font-weight:bold; margin-top:4px; }
+  .mv { font-size:.85rem; color:var(--muted); } .mv.up { color:var(--ok); } .mv.down { color:var(--ng); } .mv.new { color:var(--accent); }
+  .cards.small { grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:12px; } .cards.small .body { font-size:.8rem; }
+  .rv { text-align:center; padding-top:8px; }
+  .rv-step { color:var(--muted); font-size:.85rem; margin-bottom:14px; }
+  .rv-card { max-width:520px; margin:12px auto 18px; }
+  .rv-card img { aspect-ratio:auto; max-height:60vh; } .rv-card .ph { aspect-ratio:4 / 3; }
+  .rv-card .lab { font-size:1.6rem; }
+  .rv-ans { font-size:1.3rem; line-height:1.9; margin-bottom:12px; }
+  .rv-hit { max-width:520px; margin:0 auto 18px; font-size:.95rem; } .rv-hit th { width:10em; }
+  .rv-lead { max-width:520px; margin:0 auto; padding:14px; border:2px solid var(--accent); border-radius:8px; background:var(--sheet); }
+  .rv-lead p:first-child { font-size:1.15rem; font-weight:bold; margin-top:0; }
+  .rv-wait { font-size:1.1rem; color:var(--accent); }
+  .rv-host { font-size:.8rem; padding:3px 10px; }
+  .rv-title { font-size:1.6rem; margin:10px 0 18px; }
+  .rv-target { margin:0 auto 16px; max-width:420px; padding:12px; background:var(--sheet); border:1px solid var(--line); border-radius:6px; }
+  .rv-name { font-size:1.8rem; font-weight:bold; }
+  .rv-sub { font-weight:bold; margin-bottom:6px; }
+  .rv-votes { width:auto; margin:0 auto; font-size:1.1rem; } .rv-votes td { border:none; padding:2px 14px; }
+  .rv-votes td:first-child { text-align:right; } .rv-votes td:last-child { text-align:left; }   /* お知らせ表示もテーマの色に */
+</style>
+</head>
+<body>
+<div id="msg"></div>
+<h1>OMOIDE Geoguesser</h1>
+<div id="app">読み込み中…</div>
+
+<script>
+// ===== 設定 =====
+const SUPABASE_URL = 'https://zqnyoflatbnhggjrtdjk.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_KuzXu_ggOF3dftOBWos33A_g5M-0uWw';
+const BUCKET = 'photos';
+const MAX_LONG = 1600, QUALITY = 0.8;
+
+// ===== 地名（コード ⇔ 表示名） =====
+const PREFS = ['北海道','青森県','岩手県','宮城県','秋田県','山形県','福島県','茨城県','栃木県','群馬県','埼玉県','千葉県','東京都','神奈川県','新潟県','富山県','石川県','福井県','山梨県','長野県','岐阜県','静岡県','愛知県','三重県','滋賀県','京都府','大阪府','兵庫県','奈良県','和歌山県','鳥取県','島根県','岡山県','広島県','山口県','徳島県','香川県','愛媛県','高知県','福岡県','佐賀県','長崎県','熊本県','大分県','宮崎県','鹿児島県','沖縄県'];
+const COUNTRY_CODES = ('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW').split(' ');
+const regionName = (() => { try { const dn = new Intl.DisplayNames(['ja'], { type: 'region' }); return (c) => dn.of(c) || c; } catch (e) { return (c) => c; } })();
+const COUNTRIES = COUNTRY_CODES.map((c) => ({ code: c, name: regionName(c) })).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+const placeName = (code) => {
+  if (!code) return '—';
+  const m = /^JP-(\d\d)$/.exec(code);
+  return m ? PREFS[Number(m[1]) - 1] : regionName(code);
+};
+function placeSelectHtml(id, value) {
+  const opt = (c, n) => `<option value="${c}"${c === value ? ' selected' : ''}>${esc(n)}</option>`;
+  return `<select id="${id}"><option value="">（地名を選ぶ）</option>
+    <optgroup label="国内（都道府県）">${PREFS.map((n, i) => opt('JP-' + String(i + 1).padStart(2, '0'), n)).join('')}</optgroup>
+    <optgroup label="海外（国・地域）">${COUNTRIES.map((c) => opt(c.code, c.name)).join('')}</optgroup></select>`;
+}
+
+// ===== 共通 =====
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ROLE_JA = { villager: '村人', wolf: '人狼', fox: '狐' };
+const PHASE_JA = { lobby: '待機中', submit: '写真の提出', question: '質問タイム', guess: '推理タイム', reveal: '答え合わせ', result: '得点集計' };
+function flash(text, kind = 'i') {
+  const d = document.createElement('div'); d.className = kind; d.textContent = text;
+  $('msg').appendChild(d); setTimeout(() => d.remove(), kind === 'e' ? 8000 : 3500);
+}
+async function rpc(name, args) {
+  const { data, error } = await sb.rpc(name, args);
+  if (error) { flash(error.message, 'e'); throw error; }
+  return data;
+}
+async function sel(query) {
+  const { data, error } = await query;
+  if (error) { flash(error.message, 'e'); throw error; }
+  return data || [];
+}
+
+// ===== 状態 =====
+const params = new URLSearchParams(location.search);
+let dayId = params.get('day');
+const S = { me: null, day: null, people: [], room: null, players: [], cards: [], questions: [], answers: [],
+            roles: [], myPhoto: null, myGuessDone: false, scores: [], dayScores: [], photos: [], guessesAll: [] };
+const urlCache = new Map();
+const nameOf = (pid) => (S.people.find((p) => p.id === pid) || {}).name || '？';
+const leftRooms = () => { try { return JSON.parse(sessionStorage.getItem('leftRooms') || '[]'); } catch (e) { return []; } };
+function setLeft(rid, left) {
+  const s = new Set(leftRooms()); left ? s.add(rid) : s.delete(rid);
+  try { sessionStorage.setItem('leftRooms', JSON.stringify([...s])); } catch (e) {}
+}
+
+// ===== 起動 =====
+async function boot() {
+  let { data: { session } } = await sb.auth.getSession();
+  if (!session) {
+    const { data, error } = await sb.auth.signInAnonymously();
+    if (error) { $('app').textContent = 'ログインに失敗しました：' + error.message; return; }
+    session = data.session;
+  }
+  if (!dayId) return location.replace('./');   // 日付の作成はトップ（ゲーム選択）で
+  S.me = await rpc('my_status', { p_day: dayId });
+  // QRコードから開いた場合：期限付きの合言葉で同じプレイヤーとして入る。
+  // 合言葉はURLに残す（コードスキャナーの簡易表示から「Safariで開く」で移ったときにも使えるように。10分で無効になる）
+  const tok = params.get('t');
+  if (tok) {
+    if (S.me) {
+      history.replaceState(null, '', location.pathname + '?day=' + dayId);   // 入り済みなら合言葉は不要なので消す
+    } else {
+      try { const r = await rpc('resume_by_token', { p_day: dayId, p_token: tok }); flash(r.name + ' さんとして入りました'); } catch (e) {}
+      S.me = await rpc('my_status', { p_day: dayId });
+    }
+  }
+  if (params.get('showqr')) return renderQr();
+  if (!S.me) return renderJoin();
+  subscribe();
+  await reload();
+  setInterval(() => reload(), 15000);   // 通知が届かなかったときの保険
+}
+
+// ===== QRコード表示（別タブ） =====
+async function renderQr() {
+  if (!S.me) { $('app').textContent = 'このブラウザではまだ参加していません。元のタブで参加してから開いてください。'; return; }
+  let tk;
+  try { tk = await rpc('create_handover_token', { p_day: dayId }); } catch (e) { $('app').textContent = 'QRコードを作れませんでした。'; return; }
+  const url = location.origin + location.pathname + '?day=' + dayId + '&t=' + tk.token;
+  // 端末の時計がずれていても正しく数えられるよう、期限は「作ってから10分」をこの端末の時計で数える（実際の期限はサーバー側で判定）
+  const exp = new Date(Date.now() + 10 * 60 * 1000);
+  const hhmm = exp.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+  let svg = '';
+  try { const qr = qrcode(0, 'M'); qr.addData(url); qr.make(); svg = qr.createSvgTag({ cellSize: 8, margin: 4 }); }
+  catch (e) { svg = '<p class="ng">QRコードを作れませんでした。引き継ぎコードを手で入力してください。</p>'; }
+  $('app').innerHTML = `<section class="qrbox"><h2>${esc(S.me.name)} さんの引き継ぎ用QRコード</h2>
+    <p>スマホのカメラで読み取って開くと、<b>${esc(S.me.name)}</b> さんとして同じゲームに参加できます。</p>
+    <div id="qrimg">${svg}</div>
+    <p id="qrexp">このQRコードは <b>${hhmm}</b> まで（10分間）有効です。</p>
+    <p><button class="sub" id="qrnew">新しいQRコードを作る</button></p>
+    <p class="muted">うまく読み取れないときは、スマホで招待リンクを開き、「すでに別の端末で参加している方」の欄に引き継ぎコード <b>${esc(S.me.code)}</b> を入力してください。<br>
+    読み取りが終わったら、このタブは閉じて大丈夫です。</p></section>`;
+  $('qrnew').onclick = () => renderQr();
+  clearTimeout(window._qrTimer);
+  window._qrTimer = setTimeout(() => {
+    $('qrimg').innerHTML = '<p class="ng">有効期限が切れました。</p>';
+    $('qrexp').textContent = '「新しいQRコードを作る」を押してください。';
+  }, Math.max(0, exp - Date.now()));
+}
+
+// ===== 日付の作成・参加 =====
+function renderJoin() {
+  $('app').innerHTML = `<section><h2>はじめて参加する方</h2>
+    <p>名前を入れて「参加」を押してください。</p>
+    <div class="row"><label>名前 <input type="text" id="jname" maxlength="20"></label><button id="jbtn">参加</button></div></section>
+    <section class="minor"><div class="minor-title">すでに別の端末で参加している方</div>
+    <div>参加済みの端末の画面上部に出ている引き継ぎコード（6文字）を入れて、「入り直す」を押してください。</div>
+    <div class="row" style="margin-top:6px"><label>引き継ぎコード <input type="text" id="rcode" maxlength="6" style="text-transform:uppercase"></label><button class="sub" id="rbtn">入り直す</button></div></section>`;
+  $('jbtn').onclick = async () => {
+    const name = $('jname').value.trim(); if (!name) return flash('名前を入れてください', 'e');
+    await rpc('join_day', { p_day: dayId, p_name: name }); location.reload();
+  };
+  $('rbtn').onclick = async () => {
+    await rpc('resume_day', { p_day: dayId, p_code: $('rcode').value }); location.reload();
+  };
+}
+
+// ===== リアルタイム更新 =====
+let reloadTimer = null, loading = false, again = false;
+function scheduleReload() { clearTimeout(reloadTimer); reloadTimer = setTimeout(reload, 300); }
+function subscribe() {
+  const ch = sb.channel('game-' + dayId);
+  for (const t of ['rooms', 'room_players', 'people', 'photo_cards', 'questions', 'answers']) {
+    ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, scheduleReload);
+  }
+  ch.subscribe();
+}
+
+// ===== データ読み込み =====
+async function reload() {
+  if (loading) { again = true; return; }
+  loading = true;
+  try {
+    S.day = (await sel(sb.from('days').select('*').eq('id', dayId)))[0];
+    S.people = await sel(sb.from('people').select('id,name,is_bot').eq('day_id', dayId));
+    const rooms = await sel(sb.from('rooms').select('*').eq('day_id', dayId).order('seq', { ascending: false }).limit(1));
+    S.room = rooms[0] || null;
+    if (S.room) {
+      const rid = S.room.id;
+      S.players = await sel(sb.from('room_players').select('*').eq('room_id', rid));
+      if (!S.players.find((p) => p.person_id === S.me.person_id) && !leftRooms().includes(rid)) {
+        await rpc('join_room', { p_room: rid });
+        S.players = await sel(sb.from('room_players').select('*').eq('room_id', rid));
+      }
+      S.roles = await sel(sb.from('roles').select('*').eq('room_id', rid));
+      S.myPhoto = (await sel(sb.from('photos').select('*').eq('room_id', rid).eq('person_id', S.me.person_id)))[0] || null;
+      S.cards = await sel(sb.from('photo_cards').select('*').eq('room_id', rid).order('label'));
+      S.questions = await sel(sb.from('questions').select('*').eq('room_id', rid).order('idx'));
+      S.answers = await sel(sb.from('answers').select('*').eq('room_id', rid));
+      S.reveal = S.room.phase === 'reveal' ? await rpc('reveal_info', { p_room: rid }) : null;
+      if (S.room.phase === 'result') {
+        S.photos = await sel(sb.from('photos').select('*').eq('room_id', rid));
+        S.scores = await rpc('room_scores', { p_room: rid });
+      }
+      S.dayScores = await rpc('day_scores', { p_day: dayId });
+      await signUrls([...S.cards.map((c) => c.path), S.myPhoto && S.myPhoto.path].filter(Boolean));
+    }
+    render();
+  } catch (e) { console.error(e); }
+  finally { loading = false; if (again) { again = false; scheduleReload(); } }
+}
+async function signUrls(paths) {
+  const need = paths.filter((p) => !p.startsWith('bot/') && !urlCache.has(p));
+  if (!need.length) return;
+  const { data, error } = await sb.storage.from(BUCKET).createSignedUrls(need, 6 * 3600);
+  if (error) { flash('写真の読み込みに失敗：' + error.message, 'e'); return; }
+  for (const d of data) if (d.signedUrl) urlCache.set(d.path, d.signedUrl);
+}
+function imgHtml(path) {
+  if (!path || path.startsWith('bot/')) return `<div class="ph">ボットの写真</div>`;
+  const u = urlCache.get(path);
+  return u ? `<img src="${esc(u)}" alt="">` : `<div class="ph">読み込み中</div>`;
+}
+
+// ===== 画面 =====
+let lastSig = '';
+function render() {
+  // 中身が変わっていなければ描き直さない（入力中の内容を守る）
+  const sig = JSON.stringify([S, [...urlCache.keys()]]);
+  if (sig === lastSig) return;
+  lastSig = sig;
+  // 入力途中の値を退避（描き直された部分だけ、後で戻す）
+  const saved = {};
+  document.querySelectorAll('#app select[id], #app input[type=text][id], #app textarea[id]').forEach((el) => { saved[el.id] = el.value; });
+  const savedChecks = new Set([...document.querySelectorAll('#app .gw:checked')].map((x) => x.value));
+  renderInner();
+  for (const [id, v] of Object.entries(saved)) { const el = $(id); if (el && v && !el.value) el.value = v; }
+  document.querySelectorAll('#app .gw').forEach((x) => { if (savedChecks.has(x.value)) x.checked = true; });
+  if (prepared && $('pv')) $('pv').innerHTML = `<img src="${URL.createObjectURL(prepared)}" alt="">`;
+}
+function renderInner() {
+  const me = S.me, room = S.room;
+  const isHost = me.is_host;
+  const myRp = room && S.players.find((p) => p.person_id === me.person_id);
+  const playing = S.players.filter((p) => p.status === 'playing').sort((a, b) => (a.q_order ?? 99) - (b.q_order ?? 99) || nameOf(a.person_id).localeCompare(nameOf(b.person_id), 'ja'));
+  const amPlaying = myRp && myRp.status === 'playing';
+  const parts = []; const add = (key, html) => parts.push([key, html]);
+  let h = ''; const cut = (key) => { if (h) add(key, h); h = ''; };
+
+  // 答え合わせ：ルール・招待リンクなどは出さず、写真と答えだけの画面にする
+  if (room && room.phase === 'reveal') {
+    if (!S.reveal) {   // 段階が切り替わる瞬間の読み込みのずれ：通常画面を一瞬出さず、すぐ読み直す
+      add('reveal', '<div class="rv"><p class="muted">読み込み中…</p></div>');
+      commit(parts); scheduleReload(); return;
+    }
+    add('reveal', revealHtml());
+    commit(parts); bindPhase(); return;
+  }
+
+  // ヘッダー
+  add('header', `<section><div class="row" style="justify-content:space-between">
+    <div><b>${esc(me.name)}</b> さん ${isHost ? '<span class="pill">ホスト</span>' : ''}
+      ${S.day.is_test ? '<span class="pill">テスト用</span>' : ''}
+      ${room ? `<span class="pill">第${room.seq}ゲーム：${PHASE_JA[room.phase]}</span>` : ''}
+      ${myRp && myRp.status === 'spectator' ? '<span class="pill">観戦中</span>' : ''}</div>
+    <div class="muted">引き継ぎコード：<b>${esc(me.code)}</b>（別の端末で入るときに使います）
+      <a class="btnlink" href="?day=${esc(dayId)}&showqr=1" target="_blank" rel="noopener">QRコードで表示</a></div></div>
+    <div class="muted"><a class="btnlink" style="margin-left:0" href="./?day=${esc(dayId)}">← ゲーム選択へ</a>
+      招待リンク：<span id="link">${esc(location.origin + location.pathname.replace(/[^/]*$/, '') + '?day=' + dayId)}</span>
+      <button class="sub" id="copyLink" style="padding:2px 8px;font-size:.85rem">コピー</button></div></section>`);
+
+  if (!room) {
+    add('noroom', `<section>${isHost ? '<button id="newRoom">最初のゲームを作る</button>' : 'ホストがゲームを作るのを待っています…'}</section>`);
+    add('rules', rulesHtml(true));
+    add('day', dayScoresHtml());
+    commit(parts); bindCommon(); return;
+  }
+
+  add('steps', stepsHtml(room.phase));
+
+  // 役職（提出以降）
+  const myRole = (S.roles.find((r) => r.person_id === me.person_id) || {}).role;
+  if (room.phase !== 'lobby' && myRole && room.phase !== 'result') {
+    const mates = S.roles.filter((r) => r.role === 'wolf' && r.person_id !== me.person_id).map((r) => esc(nameOf(r.person_id)));
+    add('role', `<section>あなたの役職：<span class="role ${myRole}">${ROLE_JA[myRole]}</span>
+      ${myRole === 'wolf' ? `<div>相方の人狼：<b>${mates.join('、') || '（なし）'}</b></div>` : ''}
+      <div class="muted">${{ villager: '今年行った場所の思い出の写真を出します（食べ物なら食べた場所）。',
+                             wolf: '特に思い出に残っていない、いつ撮ったかも分からない（今年より前でもOK）自分の写真を出します。地名は実際に撮った場所。',
+                             fox: 'ネットから拾った、どこか適当な場所の写真を出します。' }[myRole]}</div></section>`);
+  }
+
+  // ----- 待機 -----
+  if (room.phase === 'lobby') {
+    h += `<section><h2>参加者（${playing.length}人）</h2>
+      <div>${playing.map((p) => `<span class="pill">${esc(nameOf(p.person_id))}</span>`).join('')}</div>
+      <p class="muted">人狼 ${room.wolf_count}人・狐 ${room.fox_count}人（最低 ${room.wolf_count + room.fox_count + 2}人で開始できます）</p>`;
+    if (isHost) {
+      h += `<div class="row"><label>人狼 <input type="text" id="wc" value="${room.wolf_count}" size="2"></label>
+        <label>狐 <input type="text" id="fc" value="${room.fox_count}" size="2"></label>
+        <button class="sub" id="setCounts">人数を変更</button></div>
+        ${S.day.is_test ? `<div class="row" style="margin-top:8px"><label>ボット <input type="text" id="nb" value="7" size="2"> 人</label><button class="sub" id="addBots">追加</button></div>` : ''}
+        <p><button id="start">ゲーム開始</button></p>`;
+    } else if (myRp) {
+      h += `<p class="muted">ホストの開始を待っています…</p><button class="sub" id="leave">このゲームには参加しない</button>`;
+    } else {
+      h += `<p class="muted">このゲームには参加していません。</p><button id="rejoin">このゲームに参加する</button>`;
+    }
+    h += `</section>`; cut('lobby');
+    add('rules', rulesHtml(true));
+  }
+
+  // ----- 提出 -----
+  if (room.phase === 'submit') {
+    const done = playing.filter((p) => p.submitted).length;
+    h += `<section><h2>写真の提出（${done} / ${playing.length}人）</h2>
+      <div>${playing.map((p) => `<span class="pill ${p.submitted ? 'done' : ''}">${esc(nameOf(p.person_id))}${p.submitted ? ' ✓' : ''}</span>`).join('')}</div></section>`;
+    cut('submit-status');
+    if (amPlaying) {
+      h += `<section>
+        ${S.myPhoto ? `<div class="ok">提出済み：${esc(placeName(S.myPhoto.place))}（全員がそろうまで出し直せます）</div><div class="preview">${imgHtml(S.myPhoto.path)}</div>` : ''}
+        <p class="muted">位置情報は提出時に自動で削除するコードになっていますが、念のため手動で削除しておくことを推奨します。</p>
+        <div class="row" style="margin-top:8px"><input type="file" id="file" accept="image/*"></div>
+        <div class="preview" id="pv"></div>
+        <div class="row" style="margin-top:8px">${placeSelectHtml('place', S.myPhoto && S.myPhoto.place)}<button id="submitPhoto">提出</button></div>
+        <pre class="log" id="plog" hidden></pre></section>`;
+      cut('submit-form');
+    }
+    add('rules', rulesHtml(true));
+  }
+
+  // ----- カード（質問・推理。得点集計では下の方に小さく出す） -----
+  if (['question', 'guess', 'result'].includes(room.phase)) {
+    if (room.phase === 'result') h += '';   // 得点集計では後で出す
+    else {
+    const ownerByPath = Object.fromEntries(S.photos.map((p) => [p.path, p]));
+    h += `<section><h2>写真</h2><div class="cards">${S.cards.map((c) => {
+      const mine = S.myPhoto && S.myPhoto.path === c.path;
+      const ph = ownerByPath[c.path];
+      const extra = room.phase === 'result' && ph
+        ? `<div class="body"><b>${esc(nameOf(ph.person_id))}</b>（${ROLE_JA[(S.roles.find((r) => r.person_id === ph.person_id) || {}).role] || ''}）<br>${esc(placeName(ph.place))}</div>`
+        : (mine ? `<div class="body muted">あなたの写真</div>` : '');
+      return `<div class="card ${mine ? 'mine' : ''}"><div class="lab">${esc(c.label)}</div>${imgHtml(c.path)}${extra}</div>`;
+    }).join('')}</div></section>`; cut('cards');
+    }
+  }
+
+  // ----- 質問 -----
+  if (room.phase === 'question') {
+    const qi = room.current_q, asker = playing.find((p) => p.q_order === qi);
+    const cur = S.questions.find((q) => q.idx === qi);
+    const myAns = S.answers.find((a) => a.idx === qi && a.person_id === me.person_id);
+    h += `<section><h2>質問 ${qi} / ${playing.length}：${esc(nameOf(asker && asker.person_id))} さんの番</h2>
+      <p class="order">質問の順番：${playing.map((p) => `<span class="${p.q_order === qi ? 'now' : (p.q_order < qi ? 'past' : '')}">${p.q_order}. ${esc(nameOf(p.person_id))}${p.q_order === qi ? '（いま）' : ''}</span>`).join(' → ')}</p>`;
+    if (!cur) {
+      if (asker && asker.person_id === me.person_id) {
+        h += `<textarea id="qbody" rows="2" maxlength="200" placeholder="例：いつ行きましたか？／東京より北ですか？"></textarea>
+              <p><button id="postQ">質問する</button></p>`;
+      } else h += `<p class="muted">質問を待っています…</p>`;
+    } else {
+      h += `<p style="font-size:1.1rem">Q. ${esc(cur.body)}</p>`;
+      if (amPlaying) {
+        h += myAns ? `<p class="ok">回答済み：${esc(myAns.body)}（全員の回答がそろうと公開されます）</p>`
+          : `<textarea id="abody" rows="2" maxlength="200" placeholder="自分の写真について答えてください"></textarea>
+             <p><button id="postA">回答する</button></p>`;
+      }
+    }
+    h += `</section>`; cut('question');
+  }
+
+  // ----- 質問と回答の表 -----
+  const qaHtml = () => `<section><h2>これまでの質問と回答</h2><div class="scroll"><table><tr><th>質問</th>${playing.map((p) => `<th>${esc(nameOf(p.person_id))}</th>`).join('')}</tr>
+      ${S.questions.filter((q) => q.revealed).map((q) => `<tr><td><span class="muted">${esc(nameOf(q.asker))}</span><br>${esc(q.body)}</td>
+        ${playing.map((p) => `<td>${esc((S.answers.find((a) => a.idx === q.idx && a.person_id === p.person_id) || {}).body || '')}</td>`).join('')}</tr>`).join('')}
+      </table></div></section>`;
+  if (['question', 'guess'].includes(room.phase) && S.questions.some((q) => q.revealed)) { h += qaHtml(); cut('qa'); }
+
+  // ----- 推理 -----
+  if (room.phase === 'guess') {
+    const done = playing.filter((p) => p.guess_state !== 'pending').length;
+    h += `<section><h2>推理（${done} / ${playing.length}人が提出）</h2>
+      <div>${playing.map((p) => `<span class="pill ${p.guess_state !== 'pending' ? 'done' : ''}">${esc(nameOf(p.person_id))}${p.guess_state !== 'pending' ? ' ✓' : ''}</span>`).join('')}</div></section>`;
+    cut('guess-status');
+    h += `<section>`;
+    if (amPlaying && myRp.guess_state === 'pending') {
+      const others = playing.filter((p) => p.person_id !== me.person_id);
+      const optP = others.map((p) => `<option value="${p.person_id}">${esc(nameOf(p.person_id))}</option>`).join('');
+      const mates = S.roles.filter((r) => r.role === 'wolf' && r.person_id !== me.person_id).map((r) => esc(nameOf(r.person_id)));
+      h += `<p>質問への回答をヒントに、次の3つを推理してください。</p>
+        <ol>
+          <li><b>各写真の投稿者</b>：その写真を出したのは誰か。投稿者は1人1枚なので、同じ人を2回選ぶことはできません。</li>
+          <li><b>各写真の地名</b>：その写真の場所の都道府県（海外なら国）。</li>
+          <li><b>人狼と狐</b>：役職が人狼の人（${room.wolf_count}人）と狐の人（${room.fox_count}人）は誰か。</li>
+        </ol>
+        <p class="muted">自分の写真と、自分自身の役職については、答えが分かっているので記入済みです。すべての欄を選ぶと提出できます。</p>
+        <div class="scroll" style="margin-top:8px"><table><tr><th>写真</th><th>投稿者</th><th>地名</th></tr>
+        ${S.cards.map((c) => (S.myPhoto && S.myPhoto.path === c.path)
+          ? `<tr><td><b>${esc(c.label)}</b></td><td>${esc(me.name)}（あなた）</td><td>${esc(placeName(S.myPhoto.place))}</td></tr>`
+          : `<tr><td><b>${esc(c.label)}</b></td>
+          <td><select id="go_${c.label}"><option value="">（選ぶ）</option>${optP}</select></td>
+          <td>${placeSelectHtml('gp_' + c.label, '')}</td></tr>`).join('')}</table></div>
+        ${myRole === 'wolf'
+          ? `<p><b>人狼</b>：あなた${mates.length ? '・' + mates.join('・') + '（相方）' : ''}（記入済み）</p>`
+          : `<p><b>人狼</b>（${room.wolf_count}人選ぶ）：${others.map((p) => `<label class="pill"><input type="checkbox" class="gw" value="${p.person_id}"> ${esc(nameOf(p.person_id))}</label>`).join('')}</p>`}
+        ${room.fox_count > 0 ? (myRole === 'fox'
+          ? `<p><b>狐</b>：あなた（記入済み）</p>`
+          : `<p><b>狐</b>：<select id="gf"><option value="">（選ぶ）</option>${optP}</select></p>`) : ''}
+        <p class="ng" id="gerr"></p>
+        <p><button id="submitGuess">推理を提出</button></p>`;
+    } else if (amPlaying) h += `<p class="ok">提出済みです。全員そろうと結果発表です。</p>`;
+    else h += `<p class="muted">観戦中です。</p>`;
+    h += `</section>`; cut('guess-form');
+  }
+
+  // ----- 得点集計 -----
+  if (room.phase === 'result') {
+    add('result', resultRankHtml(room));
+    add('titles', titlesHtml());
+    add('day', dayRankHtml());
+    if (isHost) add('next', '<section><button id="newRoom">次のゲームを作る</button></section>');
+    const ownerByPath = Object.fromEntries(S.photos.map((p) => [p.path, p]));
+    add('cards', `<section><h2>今回の写真</h2><div class="cards small">${S.cards.map((c) => {
+      const ph = ownerByPath[c.path];
+      return `<div class="card"><div class="lab">${esc(c.label)}</div>${imgHtml(c.path)}${ph ? `<div class="body"><b>${esc(nameOf(ph.person_id))}</b>（${ROLE_JA[(S.roles.find((r) => r.person_id === ph.person_id) || {}).role] || ''}）<br>${esc(placeName(ph.place))}</div>` : ''}</div>`;
+    }).join('')}</div></section>`);
+    if (S.questions.some((q) => q.revealed)) add('qa', qaHtml());
+  } else { h += dayScoresHtml(); cut('day'); }
+
+  // ----- ホスト操作 -----
+  if (isHost && ['submit', 'question', 'guess'].includes(room.phase)) {
+    h += `<section><h2>ホスト操作</h2><div class="row">
+      <button class="warn" id="skip">待ちをスキップ</button>
+      ${S.day.is_test ? '<button class="sub" id="botAct">ボットを動かす</button>' : ''}</div>
+      <p class="muted">スキップ：提出待ち→未提出の人を観戦者に／質問待ち→質問者を飛ばす／回答待ち→未回答で進める／推理待ち→未提出を0点で進める</p></section>`; cut('host');
+  }
+
+  commit(parts);
+  bindCommon();
+  bindPhase();
+}
+
+// 部品ごとに、中身が変わったところだけ差し替える（入力中のフォームを壊さない）
+function commit(parts) {
+  const app = $('app');
+  if (app.dataset.init !== '1') { app.innerHTML = ''; app.dataset.init = '1'; }
+  const keys = new Set(parts.map((p) => p[0]));
+  [...app.children].forEach((ch) => { if (!keys.has(ch.dataset.key)) ch.remove(); });
+  let prev = null;
+  for (const [k, html] of parts) {
+    let el = [...app.children].find((c) => c.dataset.key === k);
+    if (!el) { el = document.createElement('div'); el.dataset.key = k; }
+    if (prev ? prev.nextElementSibling !== el : app.firstElementChild !== el) { prev ? prev.after(el) : app.prepend(el); }
+    if (el._html !== html) { el.innerHTML = html; el._html = html; }
+    prev = el;
+  }
+}
+// 答え合わせ（今の段階の分だけ）
+function revealHtml() {
+  const rv = S.reveal, me = S.me, isHost = me.is_host;
+  const names = (a) => (a && a.length) ? a.map(esc).join('、') : '（なし）';
+  let h = `<div class="rv"><div class="rv-step">答え合わせ ${rv.step + 1} / ${rv.total}</div>`;
+  if (rv.kind === 'photo') {
+    const mine = rv.owner_id === me.person_id;
+    const myRole = (S.roles.find((r) => r.person_id === me.person_id) || {}).role;
+    h += `<div class="rv-card card"><div class="lab">${esc(rv.label)}</div>${imgHtml(rv.path)}</div>
+      <div class="rv-ans">
+        <div>持ち主：<b>${esc(rv.owner_name)}</b> さん</div>
+        <div>場所：<b>${esc(placeName(rv.place))}</b></div>
+      </div>
+      <table class="rv-hit"><tr><th>持ち主を当てた人</th><td>${names(rv.owner_correct)}</td></tr>
+        <tr><th>場所を当てた人</th><td>${names(rv.place_correct)}</td></tr></table>`;
+    if (mine) {
+      h += `<div class="rv-lead"><p>被写体について、思い出を自由に語ってください。</p>
+        ${myRole === 'wolf' || myRole === 'fox' ? '<p class="muted">役職はこの後で発表されます。まだ明かさずに語ってください（作り話でもOK）。</p>' : ''}
+        <button id="revNext">語り終わったら、${rv.step + 1 < S.cards.length ? '次の写真へ' : (rv.step + 1 < rv.total ? '投票の集計へ' : '得点集計へ')}</button></div>`;
+    } else {
+      h += `<p class="rv-wait">${esc(rv.owner_name)} さんが、被写体について、思い出を語っています</p>`;
+      if (isHost) h += `<p><button class="sub rv-host" id="revNext">次へ（ホスト）</button></p>`;
+    }
+  } else if (rv.kind === 'tally') {
+    const list = (a) => (a && a.length)
+      ? `<table class="rv-votes">${a.map((v) => `<tr><td>${esc(v.name)}</td><td><b>${v.count}</b> 票</td></tr>`).join('')}</table>`
+      : '<p class="muted">（投票なし）</p>';
+    h += `<h2 class="rv-title">投票の集計</h2>
+      <div class="rv-target"><div class="rv-sub">人狼として投票された人</div>${list(rv.wolf_votes)}</div>
+      <div class="rv-target"><div class="rv-sub">狐として投票された人</div>${list(rv.fox_votes)}</div>
+      <p class="muted">推理を提出した ${rv.voters} 人の投票です。</p>`;
+    if (isHost) h += `<p><button id="revNext">次へ（人狼の発表）</button></p>`;
+  } else {
+    const title = rv.kind === 'wolf' ? '人狼' : '狐';
+    h += `<h2 class="rv-title">${title}は……</h2>
+      ${rv.targets.map((t) => `<div class="rv-target"><div class="rv-name role ${rv.kind}">${esc(t.name)}</div>
+        <div>当てた人：${names(t.by)}</div></div>`).join('')}`;
+    if (isHost) h += `<p><button id="revNext">${rv.kind === 'wolf' && rv.step + 1 < rv.total ? '次へ（狐の発表）' : '得点集計へ'}</button></p>`;
+  }
+  return h + '</div>';
+}
+
+// ルール説明（待ち時間に読めるように）
+function rulesHtml(open) {
+  const w = S.room ? S.room.wolf_count : 2, f = S.room ? S.room.fox_count : 1;
+  return `<section><details${open ? ' open' : ''}><summary>ルール説明</summary>
+    <h3>ゲームの流れ</h3>
+    <ol class="steps" style="color:var(--fg)">
+      <li style="color:var(--fg)">役職（村人・人狼・狐）がこっそり配られます。</li>
+      <li style="color:var(--fg)">役職に応じた写真を1枚と、その場所の地名（国内は都道府県、海外は国名）を提出します。</li>
+      <li style="color:var(--fg)">全員の写真がシャッフルされ、A・B・C…の記号付きで公開されます（誰の写真かは伏せられます）。</li>
+      <li style="color:var(--fg)">1人ずつ順番に、全員へ質問をします（例：「いつ行きましたか？」「東京より北ですか？」）。質問者も含めて全員が<b>自分の写真について</b>答え、回答は全員そろってから名前付きで一斉に公開されます。</li>
+      <li style="color:var(--fg)">質問が一巡したら推理タイム。各写真の投稿者と地名、そして人狼と狐が誰かを答えます。</li>
+    </ol>
+    <h3>役職</h3>
+    <ul>
+      <li><b class="role villager" style="font-size:1rem">村人</b>：今年行った場所の思い出の写真を出します。食べ物の写真なら、食べた場所でもOK。質問には正直に答えます。</li>
+      <li><b class="role wolf" style="font-size:1rem">人狼</b>（${w}人）：特に思い出に残っていない、いつ撮ったかも分からない（今年より前でもOK）自分の写真を出します。地名は実際に撮った場所。人狼同士はお互いが誰か分かります。村人のふりをして、人狼だと見抜かれないようにしましょう。</li>
+      <li><b class="role fox" style="font-size:1rem">狐</b>（${f}人）：ネットから拾った、どこか適当な場所の写真を出します。写真は浮いて見えても構いません。どの写真が自分のものか悟られないように振る舞いましょう。</li>
+    </ul>
+    <h3>得点</h3>
+    <ul>
+      <li>写真の投稿者を当てる：1枚につき1点／地名を当てる：1枚につき1点</li>
+      <li>人狼を当てる：1人につき3点／狐を当てる：3点</li>
+      <li>人狼本人：自分を人狼だと当てられなかった人数×1点</li>
+      <li>狐本人：狐の写真の投稿者を当てられなかった人数×1点</li>
+    </ul>
+    <p class="muted">画像検索は禁止です。得点はこの日のゲームを通して累計されます。</p>
+    <h3>スマホとPCの両方で参加するには</h3>
+    <ol>
+      <li>まず1台目（PCでもスマホでも可）で招待リンクを開き、名前を入れて参加します。</li>
+      <li>画面上部の引き継ぎコードの横にある「<b>QRコードで表示</b>」を押すと、別のタブにQRコードが出ます。</li>
+      <li>2台目のスマホのカメラでQRコードを読み取って開くと、同じプレイヤーとして参加できます。</li>
+    </ol>
+    <p>2台とも同時に操作できます。写真の提出はスマホで、質問や推理はPCで、のように使い分けられます。行き来するときに入れ直す必要はありません。</p>
+    <p class="muted">※ QRコードが読み取れないときは、2台目で招待リンクを開き、「すでに別の端末で参加している方」の欄に引き継ぎコード（6文字）を入力してください。</p>
+  </details></section>`;
+}
+// いまどの段階か
+function stepsHtml(phase) {
+  const order = ['lobby', 'submit', 'question', 'guess', 'reveal', 'result'];
+  return `<section><h2>ゲームの進み具合</h2><ol class="steps">${order.map((k) => `<li class="${k === phase ? 'now' : ''}">${PHASE_JA[k]}</li>`).join('')}</ol></section>`;
+}
+// 同点は同じ順位（1位, 1位, 3位 …）
+function withRank(list, key) {
+  return [...list].sort((a, b) => b[key] - a[key] || String(a.name).localeCompare(String(b.name), 'ja'))
+    .map((x, _, arr) => ({ ...x, rank: 1 + arr.filter((y) => y[key] > x[key]).length }));
+}
+// このゲームの順位（1〜3位は大きく）
+function resultRankHtml(room) {
+  const list = withRank(S.scores, 'total');
+  const top = list.filter((s) => s.rank <= 3);
+  return `<section><h2>第${room.seq}ゲームの順位</h2>
+    <div class="podium">${top.map((s) => `<div class="pod pod-${s.rank}"><div class="pod-rank">${s.rank}位</div>
+      <div class="pod-name">${esc(s.name)}</div><div class="pod-pt"><b>${s.total}</b> 点</div>
+      <div class="muted">${ROLE_JA[s.role] || ''}</div></div>`).join('')}</div>
+    <div class="scroll"><table class="score-tbl"><tr><th>順位</th><th>名前</th><th>役職</th><th>合計</th><th>持ち主</th><th>場所</th><th>人狼当て</th><th>狐当て</th><th>役職ボーナス</th></tr>
+      ${list.map((s) => `<tr><td>${s.rank}位</td><td>${esc(s.name)}</td><td>${ROLE_JA[s.role] || ''}</td><td><b>${s.total}</b></td>
+        <td>${s.owner_pts}</td><td>${s.place_pts}</td><td>${s.wolf_pts}</td><td>${s.fox_pts}</td><td>${s.bonus_pts}</td></tr>`).join('')}
+    </table></div></section>`;
+}
+// 称号（同点は全員、0なら該当なし）
+function titlesHtml() {
+  const sc = S.scores;
+  const best = (arr, val) => {
+    const m = Math.max(0, ...arr.map(val));
+    return m > 0 ? { names: arr.filter((x) => val(x) === m).map((x) => x.name), m } : null;
+  };
+  const items = [
+    ['名探偵', '持ち主を一番多く当てた人', best(sc, (x) => x.owner_pts), (m) => `${m}枚的中`],
+    ['地理マスター', '場所を一番多く当てた人', best(sc, (x) => x.place_pts), (m) => `${m}枚的中`],
+    ['村人MVP', '村人で、最も人狼と狐を当てた人', best(sc.filter((x) => x.role === 'villager'), (x) => (x.wolf_pts + x.fox_pts) / 3), (m) => `${m}人的中`],
+    ['人外MVP', '人狼か狐で、一番見抜かれなかった人', best(sc.filter((x) => x.role === 'wolf' || x.role === 'fox'), (x) => x.bonus_pts), (m) => `${m}人に見抜かれず`],
+  ];
+  return `<section><h2>称号</h2><div class="titles">${items.map(([t, d, b, f]) => `<div class="title-card">
+    <div class="title-name">${t}</div><div class="muted">${d}</div>
+    <div class="title-who">${b ? b.names.map(esc).join('、') : '<span class="muted">該当なし</span>'}</div>
+    ${b ? `<div class="muted">${f(b.m)}</div>` : ''}</div>`).join('')}</div></section>`;
+}
+// この日の累計（前のゲームからの順位の上下つき）
+function dayRankHtml() {
+  if (!S.dayScores || !S.dayScores.length) return '';
+  const thisGame = Object.fromEntries(S.scores.map((s) => [s.person_id, s.total]));
+  const has = (pid) => Object.prototype.hasOwnProperty.call(thisGame, pid);
+  const cur = withRank(S.dayScores, 'total');
+  const prev = withRank(S.dayScores.map((d) => ({ ...d, total: d.total - (thisGame[d.person_id] || 0), games: d.games - (has(d.person_id) ? 1 : 0) }))
+    .filter((d) => d.games > 0), 'total');
+  const showMove = prev.length > 0;
+  const move = (pid, r) => {
+    const p = prev.find((x) => x.person_id === pid);
+    if (!p) return '<span class="mv new">NEW</span>';
+    const d = p.rank - r;
+    return d > 0 ? `<span class="mv up">↑${d}</span>` : d < 0 ? `<span class="mv down">↓${-d}</span>` : '<span class="mv">→</span>';
+  };
+  return `<section><h2>この日の累計</h2><table><tr><th>順位</th>${showMove ? '<th></th>' : ''}<th>名前</th><th>ゲーム数</th><th>累計</th></tr>
+    ${cur.map((s) => `<tr><td>${s.rank}位</td>${showMove ? `<td>${move(s.person_id, s.rank)}</td>` : ''}<td>${esc(s.name)}</td><td>${s.games}</td><td><b>${s.total}</b></td></tr>`).join('')}</table></section>`;
+}
+function dayScoresHtml() {
+  if (!S.dayScores || !S.dayScores.length) return '';
+  return `<section><h2>この日の累計</h2><table><tr><th>順位</th><th>名前</th><th>ゲーム数</th><th>累計</th></tr>
+    ${S.dayScores.map((s, i) => `<tr><td>${i + 1}</td><td>${esc(s.name)}</td><td>${s.games}</td><td><b>${s.total}</b></td></tr>`).join('')}</table></section>`;
+}
+
+// ===== ボタンの動作 =====
+function on(id, fn) {
+  const el = $(id); if (!el) return;
+  el.onclick = async () => { el.disabled = true; try { await fn(); } catch (e) { console.error(e); } finally { el.disabled = false; } };
+}
+function bindCommon() {
+  on('copyLink', async () => { await navigator.clipboard.writeText($('link').textContent); flash('コピーしました'); });
+  on('newRoom', async () => { await rpc('create_room', { p_day: dayId }); await reload(); });
+}
+function bindPhase() {
+  const rid = S.room && S.room.id;
+  on('setCounts', async () => { await rpc('set_role_counts', { p_room: rid, p_wolves: Number($('wc').value), p_foxes: Number($('fc').value) }); await reload(); });
+  on('addBots', async () => { await rpc('add_bots', { p_room: rid, p_n: Number($('nb').value) }); await reload(); });
+  on('start', async () => { await rpc('start_room', { p_room: rid }); await reload(); });
+  on('leave', async () => { setLeft(rid, true); await rpc('leave_room', { p_room: rid }); flash('このゲームは見学にしました'); await reload(); });
+  on('rejoin', async () => { setLeft(rid, false); await rpc('join_room', { p_room: rid }); await reload(); });
+  on('skip', async () => { if (!confirm('待ちをスキップしますか？')) return; flash(await rpc('host_skip', { p_room: rid })); await reload(); });
+  on('botAct', async () => { flash(await rpc('bot_act', { p_room: rid })); await reload(); });
+  on('postQ', async () => {
+    const b = $('qbody').value.trim(); if (!b) return flash('質問を入れてください', 'e');
+    await rpc('post_question', { p_room: rid, p_body: b }); $('qbody').value = ''; await reload();
+  });
+  on('postA', async () => {
+    const b = $('abody').value.trim(); if (!b) return flash('回答を入れてください', 'e');
+    await rpc('post_answer', { p_room: rid, p_body: b }); $('abody').value = ''; await reload();
+  });
+  on('submitGuess', submitGuess);
+  on('revNext', async () => { await rpc('reveal_next', { p_room: rid }); await reload(); });
+  if ($('file')) $('file').onchange = previewPhoto;
+  on('submitPhoto', submitPhoto);
+}
+
+// 推理の入力チェック（問題があれば文言の一覧を返す）
+function guessProblems(cards, wolves, fox, wolfBoxes) {
+  const errs = [];
+  const blankO = cards.filter((c) => !c.owner).map((c) => c.label);
+  const blankP = cards.filter((c) => !c.place).map((c) => c.label);
+  if (blankO.length) errs.push(`投稿者が未選択です：${blankO.join('・')}`);
+  if (blankP.length) errs.push(`地名が未選択です：${blankP.join('・')}`);
+  const seen = {};
+  cards.filter((c) => c.owner).forEach((c) => { (seen[c.owner] = seen[c.owner] || []).push(c.label); });
+  Object.entries(seen).filter(([, l]) => l.length > 1)
+    .forEach(([pid, l]) => errs.push(`${nameOf(pid)} さんが ${l.join('・')} で重複しています（投稿者は1人1枚）`));
+  if (wolfBoxes && wolves.length !== S.room.wolf_count) errs.push(`人狼は${S.room.wolf_count}人選んでください（いま${wolves.length}人）`);
+  if ($('gf') && !fox) errs.push('狐が未選択です');
+  if (fox && wolves.includes(fox)) errs.push(`${nameOf(fox)} さんが人狼と狐の両方に選ばれています`);
+  return errs;
+}
+async function submitGuess() {
+  const cards = S.cards.filter((c) => $('go_' + c.label)).map((c) => ({
+    label: c.label, owner: $('go_' + c.label).value || null, place: $('gp_' + c.label).value || null }));
+  const wolves = [...document.querySelectorAll('.gw:checked')].map((x) => x.value);
+  const fox = $('gf') ? ($('gf').value || null) : null;
+  const errs = guessProblems(cards, wolves, fox, document.querySelectorAll('.gw').length > 0);
+  $('gerr').innerHTML = errs.map((e) => '※ ' + esc(e)).join('<br>');
+  if (errs.length) return flash('未選択または重複している欄があります', 'e');
+  await rpc('submit_guesses', { p_room: S.room.id, p_cards: cards, p_wolves: wolves, p_fox: fox });
+  await reload();
+}
+
+// ===== 写真の処理（切り抜き・縮小・位置情報の除去） =====
+let prepared = null;
+async function loadImage(file) {
+  try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (e) {
+    const url = URL.createObjectURL(file); const img = new Image(); img.src = url;
+    await img.decode(); URL.revokeObjectURL(url); return img;
+  }
+}
+// 縦長なら3:4、横長なら4:3に中央を切り抜く
+function cropBox(w, h) {
+  const landscape = w >= h, r = landscape ? 4 / 3 : 3 / 4;
+  let cw = w, ch = h;
+  if (w / h > r) cw = Math.round(h * r); else ch = Math.round(w / r);
+  const scale = Math.min(1, MAX_LONG / Math.max(cw, ch));
+  return { sx: Math.round((w - cw) / 2), sy: Math.round((h - ch) / 2), cw, ch,
+           ow: Math.round(cw * scale), oh: Math.round(ch * scale) };
+}
+async function exifInfo(blob) {
+  const b = new Uint8Array(await blob.slice(0, 262144).arrayBuffer());
+  const r = { exif: false, gps: false };
+  if (b[0] !== 0xFF || b[1] !== 0xD8) return r;
+  let i = 2;
+  while (i + 4 <= b.length && b[i] === 0xFF) {
+    const m = b[i + 1]; if (m === 0xDA || m === 0xD9) break;
+    const len = (b[i + 2] << 8) | b[i + 3];
+    if (m === 0xE1 && b[i + 4] === 0x45 && b[i + 5] === 0x78 && b[i + 6] === 0x69 && b[i + 7] === 0x66) {
+      r.exif = true;
+      const t = i + 10, le = b[t] === 0x49;
+      const u16 = (p) => le ? b[p] | (b[p + 1] << 8) : (b[p] << 8) | b[p + 1];
+      const u32 = (p) => le ? (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) >>> 0
+                            : ((b[p] << 24) | (b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3]) >>> 0;
+      const ifd = t + u32(t + 4);
+      if (ifd + 2 <= b.length) {
+        const n = u16(ifd);
+        for (let k = 0; k < n && ifd + 2 + 12 * k + 2 <= b.length; k++) if (u16(ifd + 2 + 12 * k) === 0x8825) r.gps = true;
+      }
+    }
+    i += 2 + len;
+  }
+  return r;
+}
+async function stripMetadata(blob) {
+  const b = new Uint8Array(await blob.arrayBuffer());
+  if (b[0] !== 0xFF || b[1] !== 0xD8) return blob;
+  const parts = [b.subarray(0, 2)]; let i = 2;
+  while (i + 4 <= b.length && b[i] === 0xFF) {
+    const m = b[i + 1]; if (m === 0xDA) break;
+    const len = (b[i + 2] << 8) | b[i + 3];
+    if (m !== 0xE1 && m !== 0xED && m !== 0xFE) parts.push(b.subarray(i, i + 2 + len));
+    i += 2 + len;
+  }
+  parts.push(b.subarray(i));
+  return new Blob(parts, { type: 'image/jpeg' });
+}
+const fmtExif = (x) => x.exif ? 'あり（位置情報：' + (x.gps ? 'あり' : 'なし') + '）' : 'なし';
+async function previewPhoto() {
+  const file = $('file').files[0]; prepared = null; $('pv').innerHTML = '';
+  if (!file) return;
+  const log = $('plog'); log.hidden = false;
+  try {
+    const before = await exifInfo(file);
+    const img = await loadImage(file);
+    const c = cropBox(img.width, img.height);
+    const cv = document.createElement('canvas'); cv.width = c.ow; cv.height = c.oh;
+    cv.getContext('2d').drawImage(img, c.sx, c.sy, c.cw, c.ch, 0, 0, c.ow, c.oh);
+    const raw = await new Promise((res) => cv.toBlob(res, 'image/jpeg', QUALITY));
+    const blob = await stripMetadata(raw);
+    const after = await exifInfo(blob);
+    log.textContent = `元：${img.width}×${img.height}、${(file.size / 1024).toFixed(0)}KB、EXIF ${fmtExif(before)}\n` +
+                      `送信：${c.ow}×${c.oh}、${(blob.size / 1024).toFixed(0)}KB、EXIF ${fmtExif(after)}`;
+    if (after.exif) { flash('位置情報などが消せなかったため、この写真は使えません', 'e'); return; }
+    prepared = blob;
+    $('pv').innerHTML = `<img src="${URL.createObjectURL(blob)}" alt="">`;
+  } catch (e) { log.textContent = 'この写真は読み込めませんでした：' + (e.message || e); }
+}
+async function submitPhoto() {
+  if (!prepared && !S.myPhoto) return flash('写真を選んでください', 'e');
+  const place = $('place').value; if (!place) return flash('地名を選んでください', 'e');
+  let path = S.myPhoto && S.myPhoto.path;
+  if (prepared) {
+    path = `${S.room.id}/${crypto.randomUUID()}.jpg`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, prepared, { contentType: 'image/jpeg', upsert: false });
+    if (error) return flash('アップロード失敗：' + error.message, 'e');
+  }
+  await rpc('submit_photo', { p_room: S.room.id, p_path: path, p_place: place });
+  prepared = null; flash('提出しました'); await reload();
+}
+
+boot();
+</script>
+</body>
+</html>
