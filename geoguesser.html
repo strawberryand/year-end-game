@@ -339,7 +339,7 @@ function renderInner() {
     <div class="muted">引き継ぎコード：<b>${esc(me.code)}</b>（別の端末で入るときに使います）
       <a class="btnlink" href="?day=${esc(dayId)}&showqr=1" target="_blank" rel="noopener">QRコードで表示</a></div></div>
     <div class="muted"><a class="btnlink" style="margin-left:0" href="./?day=${esc(dayId)}">← ゲーム選択へ</a>
-      招待リンク：<span id="link">${esc(location.origin + location.pathname.replace(/[^/]*$/, '') + '?day=' + dayId)}</span>
+      招待リンク：<span id="link">${esc(location.origin + location.pathname + '?day=' + dayId)}</span>
       <button class="sub" id="copyLink" style="padding:2px 8px;font-size:.85rem">コピー</button></div></section>`);
 
   if (!room) {
