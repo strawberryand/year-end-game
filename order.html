@@ -190,7 +190,7 @@ async function boot() {
     if (error) { $('app').textContent = 'ログインに失敗しました：' + error.message; return; }
     session = data.session;
   }
-  if (!dayId) return renderCreateDay();
+  if (!dayId) return location.replace('./');   // 日付の作成はトップ（ゲーム選択）で
   S.me = await rpc('my_status', { p_day: dayId });
   const tok = params.get('t');
   if (tok) {
@@ -235,19 +235,6 @@ async function renderQr() {
 }
 
 // ===== 日付の作成・参加 =====
-function renderCreateDay() {
-  $('app').innerHTML = `<section><h2>新しい日付を作る（ホスト）</h2>
-    <p class="muted">OMOIDE Geoguesser で作った日付があれば、その招待リンクの「index.html」を「order.html」に変えて開くと、同じ参加者のまま遊べます。</p>
-    <div class="row"><label>あなたの名前 <input type="text" id="cname" maxlength="20"></label></div>
-    <div class="row"><label>メモ <input type="text" id="cmemo" placeholder="例：年末会"></label></div>
-    <div class="row"><label><input type="checkbox" id="ctest"> テスト用（ボットが使えます）</label></div>
-    <p><button id="cbtn">作成</button></p></section>`;
-  $('cbtn').onclick = async () => {
-    const name = $('cname').value.trim(); if (!name) return flash('名前を入れてください', 'e');
-    const r = await rpc('create_day', { p_name: name, p_memo: $('cmemo').value.trim(), p_is_test: $('ctest').checked });
-    location.search = '?day=' + r.day_id;
-  };
-}
 function renderJoin() {
   $('app').innerHTML = `<section><h2>はじめて参加する方</h2>
     <p>名前を入れて「参加」を押してください。</p>
@@ -349,7 +336,8 @@ function renderInner() {
       ${myRp && myRp.status === 'left' ? '<span class="pill">途中で抜けました</span>' : ''}</div>
     <div class="muted">引き継ぎコード：<b>${esc(me.code)}</b>（別の端末で入るときに使います）
       <a class="btnlink" href="?day=${esc(dayId)}&showqr=1" target="_blank" rel="noopener">QRコードで表示</a></div></div>
-    <div class="muted">招待リンク：<span id="link">${esc(location.origin + location.pathname + '?day=' + dayId)}</span>
+    <div class="muted"><a class="btnlink" style="margin-left:0" href="./?day=${esc(dayId)}">← ゲーム選択へ</a>
+      招待リンク：<span id="link">${esc(location.origin + location.pathname.replace(/[^/]*$/, '') + '?day=' + dayId)}</span>
       <button class="sub" id="copyLink" style="padding:2px 8px;font-size:.85rem">コピー</button></div></section>`);
 
   if (!room) {
