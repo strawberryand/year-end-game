@@ -21,23 +21,25 @@
   button.sub { background: transparent; color: var(--gold); padding: 2px 10px; font-size: .85rem; }
   #msg div { padding: 8px 12px; border-radius: 8px; margin-bottom: 8px; background: #3a1d22; color: #ffb0b0; }
   /* ゲームのカード（それぞれのゲームの色で） */
-  .games { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 18px; }
+  .games { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 14px 0 18px; align-items: start; }
   @media (max-width: 640px) { .games { grid-template-columns: 1fr; } }
   .game { position: relative; display: block; text-decoration: none; border-radius: 4px; padding: 22px 18px 16px; text-align: center; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
   .game::before { content: ''; position: absolute; top: -7px; left: 50%; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%;
                   background: radial-gradient(circle at 35% 35%, rgba(255,255,255,.75) 0 2px, #c9a227 3px); box-shadow: 0 1px 2px rgba(0,0,0,.4); }
-  .game .no { font-size: .8rem; letter-spacing: .1em; }
   .game .name { font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Noto Serif JP", serif; font-size: 1.6rem; font-weight: bold; margin: 2px 0 6px; }
   .game .desc { font-size: .9rem; }
-  .game .go { display: inline-block; margin-top: 12px; padding: 6px 18px; border-radius: 8px; font-weight: bold; }
+  .game .go { display: inline-block; margin-top: 12px; padding: 6px 22px; border-radius: 8px; font-weight: bold; text-decoration: none; }
+  .game .go.off { opacity: .45; pointer-events: none; }
+  .rules { text-align: left; margin-top: 12px; font-size: .9rem; border-top: 1px solid rgba(128,128,128,.35); padding-top: 8px; }
+  .rules summary { cursor: pointer; font-weight: bold; text-align: center; }
+  .rules h3 { font-size: .95rem; margin: 12px 0 2px; } .rules ol, .rules ul { padding-left: 1.3em; margin: 4px 0; } .rules p { margin: 4px 0; }
+  .g1 .rules .muted { color: #6b6b6b; } ruby rt { font-size: .6em; }
   .g1 { background: #f5f3ea; color: #2a2a2a; } .g1 .name { color: #2f5a3f; } .g1 .go { background: #3f6b4f; color: #fff; }
   .g2 { background: #15181f; color: #e8e4d8; border: 1px solid #343a49; } .g2 .name { color: #f1ead6; } .g2 .go { background: #cfa85a; color: #1b1d22; }
-  .game.off { opacity: .55; pointer-events: none; }
 </style>
 </head>
 <body>
 <div id="msg"></div>
-<h1>年末ゲーム</h1>
 <div id="app">読み込み中…</div>
 <script>
 const SUPABASE_URL = 'https://zqnyoflatbnhggjrtdjk.supabase.co';
@@ -51,12 +53,67 @@ function gamesHtml() {
   const q = dayId ? '?day=' + encodeURIComponent(dayId) : '';
   const off = dayId ? '' : 'off';
   return `<div class="games">
-    <a class="game g1 ${off}" href="geoguesser.html${q}"><div class="no">GAME 1</div><div class="name">OMOIDE Geoguesser</div>
-      <div class="desc">思い出の写真の場所と持ち主を当てる。人狼と狐がまぎれています</div><span class="go">遊ぶ</span></a>
-    <a class="game g2 ${off}" href="order.html${q}"><div class="no">GAME 2</div><div class="name">SHINKYO Order</div>
-      <div class="desc">今年心に響いたエンタメで、全員協力。心響度の大小を読み合います</div><span class="go">遊ぶ</span></a>
+    <div class="game g1"><div class="name">OMOIDE Geoguesser</div>
+      <div class="desc">思い出の写真の場所と持ち主を当てる<br>人狼と狐がまぎれています</div>
+      <a class="go ${off}" href="geoguesser.html${q}">遊ぶ</a>
+      <details class="rules"><summary>ルールを見る</summary>${RULES_GEO}</details></div>
+    <div class="game g2"><div class="name">SHINKYO Order</div>
+      <div class="desc">今年心に響いたエンタメで、全員協力<br>心響度の大小を読み合います</div>
+      <a class="go ${off}" href="order.html${q}">遊ぶ</a>
+      <details class="rules"><summary>ルールを見る</summary>${RULES_ORDER}</details></div>
   </div>`;
 }
+// ルール説明（各ゲームの画面内のルール説明と同じ内容）
+const RULES_GEO = `
+    <h3>ゲームの流れ</h3>
+    <ol>
+      <li>役職（村人・人狼・狐）がこっそり配られます。</li>
+      <li>役職に応じた写真を1枚と、その場所の地名（国内は都道府県、海外は国名）を提出します。</li>
+      <li>全員の写真がシャッフルされ、A・B・C…の記号付きで公開されます（誰の写真かは伏せられます）。</li>
+      <li>1人ずつ順番に、全員へ質問をします（例：「いつ行きましたか？」「東京より北ですか？」）。質問者も含めて全員が<b>自分の写真について</b>答え、回答は全員そろってから名前付きで一斉に公開されます。</li>
+      <li>質問が一巡したら推理タイム。各写真の投稿者と地名、そして人狼と狐が誰かを答えます。</li>
+    </ol>
+    <h3>役職</h3>
+    <ul>
+      <li><b>村人</b>：今年行った場所の思い出の写真を出します。食べ物の写真なら、食べた場所でもOK。質問には正直に答えます。</li>
+      <li><b>人狼</b>（2人程度）：特に思い出に残っていない、いつ撮ったかも分からない（今年より前でもOK）自分の写真を出します。地名は実際に撮った場所。人狼同士はお互いが誰か分かります。村人のふりをして、人狼だと見抜かれないようにしましょう。</li>
+      <li><b>狐</b>（1人程度）：ネットから拾った、どこか適当な場所の写真を出します。写真は浮いて見えても構いません。どの写真が自分のものか悟られないように振る舞いましょう。</li>
+    </ul>
+    <h3>得点</h3>
+    <ul>
+      <li>写真の投稿者を当てる：1枚につき1点／地名を当てる：1枚につき1点</li>
+      <li>人狼を当てる：1人につき3点／狐を当てる：3点</li>
+      <li>人狼本人：自分を人狼だと当てられなかった人数×1点</li>
+      <li>狐本人：狐の写真の投稿者を当てられなかった人数×1点</li>
+    </ul>
+    <p class="muted">画像検索は禁止です。得点はこの日のゲームを通して累計されます。</p>
+`;
+const RULES_ORDER = `
+    <p>全員で協力するゲームです。今年心に響いたエンタメの「<ruby>心響<rt>しんきょう</rt></ruby>度」を、みんなで読み合います。</p>
+    <h3>登録</h3>
+    <p>5つのジャンル（小説・漫画／映画・アニメ／音楽・舞台／マダミス・ボドゲ／謎解き・ホラー）それぞれで、今年心に響いたものを1つずつ挙げ、心響度を合計100になるように振り分けます（それぞれ1以上）。該当がなければ、ジャンル外の紹介したいものでもOKです。</p>
+    <h3>ラウンドの流れ</h3>
+    <ol>
+      <li>ホストがジャンルを1つ選ぶと、ラウンドが始まります（全5ラウンド。手番の順番は毎回ランダム）。</li>
+      <li>最初の人は、そのジャンルのカードを場に出します。作品名と心響ポイントが公開されます（心響度は伏せたまま）。</li>
+      <li>2人目からは、自分のカードの心響度が<b>1つ前の人のカードより大きいか小さいか</b>を宣言します。宣言の前に、みんなと相談してOK。ただし自分の数字は言わないでください（ほのめかすのはOK）。最後に決めるのは手番の人です。</li>
+      <li>宣言するとカードがめくられ、場の並び（小さい順）のどこに入ったかと、正解かどうかが分かります。数字は伏せたままです。</li>
+    </ol>
+    <p>1〜3ラウンド目の心響度は、ラウンドが終わるたびに全員分が公開され、各自の残りポイントが分かります。4・5ラウンド目は最後にまとめて公開です。</p>
+    <h3>ライフ</h3>
+    <ul>
+      <li>ライフは全員で共有。5からスタートします。</li>
+      <li>不正解でライフ-1。同点はどちらを宣言しても正解で、さらに「当たり」としてライフ+1。</li>
+      <li>正解（同点を含む）が10回続くとライフ+1（各ラウンドの最初の人も成功に数えます）。</li>
+      <li>ライフが1以上のまま5ラウンド終われば成功。0になったら失敗です。ホストは「ライフ1で復活」して最後まで続けるか、「ここで終了」するかを選べます。</li>
+    </ul>
+    <h3>得点（この日の累計に足します）</h3>
+    <ul>
+      <li>大小を当てた：1回3点（各ラウンドの最初の人・同点も含む）</li>
+      <li>ラウンド成功（そのラウンド中にライフが0にならなかった）：1ラウンドにつき3点</li>
+      <li>ミッション成功（一度も復活せずに成功）：10点</li>
+    </ul>
+`;
 
 function render() {
   if (dayId) {
