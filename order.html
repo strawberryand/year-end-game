@@ -65,6 +65,7 @@
   .sc .n { font-size: 1.1rem; font-weight: bold; color: var(--accent); }
   .sc .r { font-size: .75rem; font-weight: bold; } .sc .r.ok { color: var(--ok); } .sc .r.miss { color: var(--ng); } .sc .r.tie { color: var(--tie); }
   .sc.target { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .sc.top { outline: 3px solid var(--accent); outline-offset: 2px; } .sc.top .n { color: #8a5d12; }
   .lowhigh { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); }
   /* 手番 */
   .turn { text-align: center; }
@@ -99,6 +100,19 @@
   .pod-rank { font-weight: bold; color: var(--accent); } .pod-name { font-size: 1.2rem; font-weight: bold; } .pod-pt { font-size: 1.1rem; }
   .score-tbl td, .score-tbl th { text-align: center; white-space: nowrap; }
   .all-tbl td { min-width: 8em; } .all-tbl .n { font-weight: bold; color: var(--accent); }
+  td.mytop { color: var(--accent); }
+  .score-tbl td.top { color: var(--accent); font-weight: bold; }
+  .all-tbl td.top { background: #3a3220; box-shadow: inset 0 0 0 2px var(--accent); }
+  /* それぞれの心響度No.1 */
+  .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 18px 14px; margin-top: 8px; }
+  .pick { position: relative; background: var(--card); color: var(--cardfg); border-radius: 3px; padding: 14px 12px 10px; text-align: center; box-shadow: 0 4px 12px rgba(0,0,0,.55); }
+  .pick::before { content: ''; position: absolute; top: -7px; left: 50%; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%;
+                  background: radial-gradient(circle at 35% 35%, rgba(255,255,255,.75) 0 2px, var(--pin) 3px); box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+  .pick .who { font-weight: bold; } .pick .g { font-size: .75rem; color: var(--cardmuted); margin-top: 4px; }
+  .pick .t { font-size: 1.15rem; font-weight: bold; line-height: 1.35; margin: 2px 0; word-break: break-all; }
+  .pick .n { font-size: 1.3rem; font-weight: bold; color: #8a5d12; } .pick .n .tie { font-size: .75rem; color: var(--cardmuted); margin-left: 4px; }
+  .pick .g + .t { margin-top: 0; } .pick .c + .g { margin-top: 10px; } .pick .c { font-size: .85rem; text-align: left; margin-top: 6px; white-space: pre-wrap; }
+  @media (max-width: 640px) { .picks { grid-template-columns: repeat(2, 1fr); gap: 16px 10px; } .pick .t { font-size: 1rem; } }
   /* ===== 案A 夜の書斎（ダーク） ===== */
   :root { color-scheme: dark; }
   body { background: var(--paper); color: var(--fg); }
@@ -390,6 +404,7 @@ function renderInner() {
   if (room.phase === 'end') {
     add('verdict', verdictHtml(room));
     add('scores', scoresHtml(room));
+    add('picks', picksHtml());
     add('all', allEntriesHtml());
     add('past', pastHtml(room, true));
     if (isHost) add('next', '<section><button id="newRoom">次のゲームを作る</button></section>');
@@ -424,8 +439,11 @@ function stepsHtml(phase) {
 function entryFormHtml() {
   const mine = Object.fromEntries(S.entries.filter((e) => e.person_id === S.me.person_id).map((e) => [e.genre, e]));
   const entered = (S.players.find((p) => p.person_id === S.me.person_id) || {}).entered;
-  return `<section><h2>あなたの登録</h2>
-    ${entered ? '<p class="ok">登録済みです。全員の登録がそろうまでは直せます。</p>' : ''}
+  const head = entered
+    ? `<section><h2>あなたの登録</h2><p class="ok">登録しました。全員の登録がそろうと、プレイが始まります。</p>${myListHtml(null)}
+       <details style="margin-top:10px"><summary>登録を直す（全員そろうまで）</summary>`
+    : '<section><h2>あなたの登録</h2>';
+  return `${head}
     <ul class="muted" style="padding-left:1.2em;margin:4px 0 8px">
       <li><b>心に響いたもの</b>：作品名・アーティスト名・公演名など。該当がなければ、ジャンル外の紹介したいものでもOK（分類を添えてください）</li>
       <li><b><ruby>心響<rt>しんきょう</rt></ruby>度</b>：どれだけ心に響いたか。1以上で、5つの合計が100になるように振り分けてください</li>
@@ -441,7 +459,7 @@ function entryFormHtml() {
     }).join('')}</div>
     <p class="sum">心響度の合計：<b id="esum">0</b> / 100</p>
     <p class="ng" id="eerr"></p>
-    <p><button id="submitEntry">${entered ? '登録を直す' : '登録する'}</button></p></section>`;
+    <p><button id="submitEntry">${entered ? '登録を直す' : '登録する'}</button></p>${entered ? '</details>' : ''}</section>`;
 }
 const toInt = (s) => { const t = String(s ?? '').trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)); return /^\d+$/.test(t) ? Number(t) : NaN; };
 function updateSum() {
@@ -553,10 +571,20 @@ function lineHtml(roundNo, showTarget) {
   return `<div class="lowhigh"><span>← 小さい</span><span>大きい →</span></div><div class="line">${cs.map((c, i) => {
     const sep = i === 0 ? '' : `<span class="sep ${cs[i - 1].ord === c.ord ? 'eq' : ''}">${cs[i - 1].ord === c.ord ? '＝' : '＜'}</span>`;
     const target = showTarget && c.idx === last;
-    return `<span class="item">${sep}<div class="sc ${target ? 'target' : ''}"><div class="t">${esc(c.title)}</div><div class="w">${esc(nameOf(c.person_id))}</div>
-      ${c.score != null ? `<div class="n">${c.score}</div>` : ''}<div class="r ${R[c.result][0]}">${R[c.result][1]}</div>
+    // 心響度が公開されたカードのうち、その人のNo.1に★（プレイ中も）
+    const top = c.score != null && c.is_top;
+    return `<span class="item">${sep}<div class="sc ${target ? 'target' : ''} ${top ? 'top' : ''}"><div class="t">${esc(c.title)}</div><div class="w">${esc(nameOf(c.person_id))}</div>
+      ${c.score != null ? `<div class="n">${top ? '★ ' : ''}${c.score}</div>` : ''}<div class="r ${R[c.result][0]}">${R[c.result][1]}</div>
       ${target ? '<div class="w"><b>比べる相手</b></div>' : ''}</div></span>`;
   }).join('')}</div>`;
+}
+// 自分の登録の一覧（★＝自分の中で一番高い心響度）
+function myListHtml(playedSet) {
+  const mine = S.entries.filter((e) => e.person_id === S.me.person_id).sort((a, b) => a.genre - b.genre);
+  const top = Math.max(...mine.map((e) => e.score));
+  return `<div class="scroll"><table><tr><th>ジャンル</th><th>心に響いたもの</th><th>心響度</th>${playedSet ? '<th></th>' : ''}</tr>
+    ${mine.map((e) => `<tr><td>${esc(gname(e.genre))}</td><td>${esc(e.title)}</td><td class="${e.score === top ? 'mytop' : ''}"><b>${e.score === top ? '★ ' : ''}${e.score}</b></td>${playedSet ? `<td class="muted">${playedSet.has(e.genre) ? '場に出した' : ''}</td>` : ''}</tr>`).join('')}
+    </table></div>`;
 }
 // 自分の登録（自分にだけ見える）
 function mineHtml() {
@@ -565,22 +593,21 @@ function mineHtml() {
   const played = new Set(S.cards.filter((c) => c.person_id === S.me.person_id && c.placed).map((c) => c.genre));
   const rest = mine.filter((e) => !played.has(e.genre)).reduce((a, e) => a + e.score, 0);
   return `<section><details open><summary>あなたの登録（あなたにだけ見えています）</summary>
-    <div class="scroll"><table><tr><th>ジャンル</th><th>心に響いたもの</th><th>心響度</th><th></th></tr>
-    ${mine.map((e) => `<tr><td>${esc(gname(e.genre))}</td><td>${esc(e.title)}</td><td><b>${e.score}</b></td><td class="muted">${played.has(e.genre) ? '場に出した' : ''}</td></tr>`).join('')}
-    </table></div><p class="muted">まだ場に出していない分の心響度：${rest}</p></details></section>`;
+    ${myListHtml(played)}<p class="muted">まだ場に出していない分の心響度：${rest}</p></details></section>`;
 }
 // 公開された心響度（1〜3ラウンド目）と残りポイント
 function publicHtml() {
   const open = S.rounds.filter((r) => r.round_no <= 3);
   if (!open.length) return '';
   const people = S.players.filter((p) => p.status !== 'spectator').sort((a, b) => nameOf(a.person_id).localeCompare(nameOf(b.person_id), 'ja'));
-  const val = (pid, g) => { const c = S.cards.find((x) => x.person_id === pid && x.genre === g && x.score != null); return c ? c.score : null; };
+  const card = (pid, g) => S.cards.find((x) => x.person_id === pid && x.genre === g && x.score != null);
+  const val = (pid, g) => { const c = card(pid, g); return c ? c.score : null; };
   return `<section><h2>公開された心響度</h2>
     <div class="scroll"><table class="score-tbl"><tr><th>名前</th>${open.map((r) => `<th>${esc(gname(r.genre))}</th>`).join('')}<th>残りポイント</th><th>残りジャンル</th></tr>
     ${people.map((p) => {
       const vs = open.map((r) => val(p.person_id, r.genre));
       const known = vs.filter((v) => v != null);
-      return `<tr><td>${esc(nameOf(p.person_id))}${p.status === 'left' ? '<span class="muted">（抜けた）</span>' : ''}</td>${vs.map((v) => `<td>${v ?? '—'}</td>`).join('')}
+      return `<tr><td>${esc(nameOf(p.person_id))}${p.status === 'left' ? '<span class="muted">（抜けた）</span>' : ''}</td>${open.map((r, i) => { const c = card(p.person_id, r.genre); return c && c.is_top ? `<td class="top">★ ${vs[i]}</td>` : `<td>${vs[i] ?? '—'}</td>`; }).join('')}
         <td><b>${100 - known.reduce((a, v) => a + v, 0)}</b></td><td>${5 - known.length}</td></tr>`;
     }).join('')}</table></div>
     <p class="muted">1〜3ラウンド目の心響度は、ラウンドが終わるたびに公開されます。4・5ラウンド目は最後にまとめて公開です。</p></section>`;
@@ -629,13 +656,25 @@ function scoresHtml(room) {
     </table></div>
     <p class="muted">大小を当てた：1回3点（各ラウンド最初の人と同点も含む）／ラウンド成功：1ラウンド3点／ミッション成功（復活なし）：10点</p></section>`;
 }
+const topScore = (pid) => Math.max(...S.entries.filter((e) => e.person_id === pid).map((e) => e.score));
+// それぞれの心響度No.1（1人1枚。同点の1位はカードの中に並べる）
+function picksHtml() {
+  const people = [...new Set(S.entries.map((e) => e.person_id))].sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'ja'));
+  if (!people.length) return '';
+  return `<section><h2>それぞれの心響度No.1</h2><div class="picks">${people.map((pid) => {
+    const tops = S.entries.filter((e) => e.person_id === pid && e.score === topScore(pid)).sort((a, b) => a.genre - b.genre);
+    return `<div class="pick"><div class="who">${esc(nameOf(pid))} さん</div><div class="n">★ ${tops[0].score}${tops.length > 1 ? `<span class="tie">（${tops.length}つが同点）</span>` : ''}</div>
+      ${tops.map((e) => `<div class="g">${esc(gname(e.genre))}</div><div class="t">${esc(e.title)}</div>${e.comment ? `<div class="c">${esc(e.comment)}</div>` : ''}`).join('')}</div>`;
+  }).join('')}</div></section>`;
+}
 function allEntriesHtml() {
   const people = [...new Set(S.entries.map((e) => e.person_id))].sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'ja'));
   const get = (pid, g) => S.entries.find((e) => e.person_id === pid && e.genre === g);
   return `<section><h2>みんなの心に響いたもの</h2><div class="scroll"><table class="all-tbl"><tr><th>名前</th>${GENRES.map((g) => `<th>${esc(g)}</th>`).join('')}</tr>
     ${people.map((pid) => `<tr><td style="white-space:nowrap"><b>${esc(nameOf(pid))}</b></td>${GENRES.map((_, i) => {
       const e = get(pid, i + 1); if (!e) return '<td></td>';
-      return `<td><span class="n">${e.score}</span>　${esc(e.title)}${e.comment ? `<div class="muted">${esc(e.comment)}</div>` : ''}</td>`;
+      const top = e.score === topScore(pid);
+      return `<td class="${top ? 'top' : ''}"><span class="n">${top ? '★ ' : ''}${e.score}</span>　${esc(e.title)}${e.comment ? `<div class="muted">${esc(e.comment)}</div>` : ''}</td>`;
     }).join('')}</tr>`).join('')}</table></div></section>`;
 }
 
