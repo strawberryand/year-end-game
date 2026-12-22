@@ -101,6 +101,13 @@
   .rv-sub { font-weight:bold; margin-bottom:6px; }
   .rv-votes { width:auto; margin:0 auto; font-size:1.1rem; } .rv-votes td { border:none; padding:2px 14px; }
   .rv-votes td:first-child { text-align:right; } .rv-votes td:last-child { text-align:left; }   /* お知らせ表示もテーマの色に */
+  /* 答え合わせの演出：順番が来るまで隠しておく（場所は先に空けておく） */
+  .an { visibility:hidden; opacity:0; transform:translateY(8px); }
+  .an.in { visibility:visible; opacity:1; transform:none; transition:opacity .45s, transform .45s; }
+  .slot { display:inline-block; } .slot.roll { min-width:4em; color:var(--muted); }
+  .slot.land { animation:land .45s ease-out; }
+  @keyframes land { 0% { transform:scale(1.7); opacity:.2; } 60% { transform:scale(.95); } 100% { transform:none; opacity:1; } }
+  @media (prefers-reduced-motion: reduce) { .an.in { transition:none; } .slot.land { animation:none; } }
 </style>
 </head>
 <body>
@@ -319,6 +326,7 @@ function render() {
   for (const [id, v] of Object.entries(saved)) { const el = $(id); if (el && v && !el.value) el.value = v; }
   document.querySelectorAll('#app .gw').forEach((x) => { if (savedChecks.has(x.value)) x.checked = true; });
   if (prepared && $('pv')) $('pv').innerHTML = `<img src="${URL.createObjectURL(prepared)}" alt="">`;
+  playReveal();
 }
 function renderInner() {
   const me = S.me, room = S.room;
@@ -541,6 +549,42 @@ function commit(parts) {
     prev = el;
   }
 }
+// 答え合わせの演出：data-at のミリ秒後に順に出す。.slot は名前が次々に変わってから止まる
+let revPlayed = '', revTimers = [], revSkip = null;
+function playReveal() {
+  const box = document.querySelector('#app > [data-key=reveal]');
+  if (!box || !S.reveal) { revTimers.forEach(clearTimeout); revTimers = []; revSkip = null; revPlayed = ''; return; }
+  if (box._played === box._html) return;   // 画面が変わっていない（15秒ごとの読み直しなど）
+  box._played = box._html;
+  revTimers.forEach(clearTimeout); revTimers = [];
+  const key = S.room.id + ':' + S.reveal.step;
+  const ans = [...box.querySelectorAll('.an')], slots = [...box.querySelectorAll('.slot')];
+  const finish = () => {
+    revTimers.forEach(clearTimeout); revTimers = []; revSkip = null;
+    ans.forEach((e) => e.classList.add('in'));
+    slots.forEach((e) => { e.textContent = e.dataset.final; e.classList.remove('roll'); });
+  };
+  if (key === revPlayed) return finish();   // 同じ段階の描き直しでは繰り返さない
+  revPlayed = key;
+  const later = (fn, ms) => revTimers.push(setTimeout(fn, ms));
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const names = S.players.filter((p) => p.status === 'playing').map((p) => nameOf(p.person_id));
+  let end = 0;
+  ans.forEach((e) => { const t = Number(e.dataset.at); end = Math.max(end, t); later(() => e.classList.add('in'), t); });
+  slots.forEach((e) => {
+    const t0 = Number(e.dataset.start), t1 = Number(e.dataset.stop); end = Math.max(end, t1);
+    if (e.dataset.roll && !calm) {
+      let i = Math.floor(Math.random() * names.length);
+      for (let t = t0, gap = 60; t < t1 - 120; t += gap, gap *= 1.13) later(() => { e.classList.add('roll'); e.textContent = names[i++ % names.length]; }, t);   // だんだん遅く
+    }
+    later(() => { e.classList.remove('roll'); e.textContent = e.dataset.final; e.classList.add('land'); }, t1);
+  });
+  const started = Date.now();
+  revSkip = () => { if (Date.now() - started > 600) finish(); };   // 画面を押すと最後まで一気に出す
+  later(() => { revSkip = null; }, end + 50);
+}
+document.addEventListener('click', () => { if (revSkip) revSkip(); });
+const slotHtml = (text, start, stop, roll) => `<span class="slot" data-final="${esc(text)}" data-start="${start}" data-stop="${stop}"${roll ? ' data-roll="1"' : ''}>？？？</span>`;
 // 答え合わせ（今の段階の分だけ）
 function revealHtml() {
   const rv = S.reveal, me = S.me, isHost = me.is_host;
@@ -551,18 +595,18 @@ function revealHtml() {
     const myRole = (S.roles.find((r) => r.person_id === me.person_id) || {}).role;
     h += `<div class="rv-card card"><div class="lab">${esc(rv.label)}</div>${imgHtml(rv.path)}</div>
       <div class="rv-ans">
-        <div>持ち主：<b>${esc(rv.owner_name)}</b> さん</div>
-        <div>場所：<b>${esc(placeName(rv.place))}</b></div>
+        <div>持ち主：<b>${slotHtml(rv.owner_name, 900, 2900, true)}</b> さん</div>
+        <div>場所：<b>${slotHtml(placeName(rv.place), 0, 4500)}</b></div>
       </div>
-      <table class="rv-hit"><tr><th>持ち主を当てた人</th><td>${names(rv.owner_correct)}</td></tr>
+      <table class="rv-hit an" data-at="5600"><tr><th>持ち主を当てた人</th><td>${names(rv.owner_correct)}</td></tr>
         <tr><th>場所を当てた人</th><td>${names(rv.place_correct)}</td></tr></table>`;
     if (mine) {
-      h += `<div class="rv-lead"><p>被写体について、思い出を自由に語ってください。</p>
+      h += `<div class="rv-lead an" data-at="6400"><p>被写体について、思い出を自由に語ってください。</p>
         ${myRole === 'wolf' || myRole === 'fox' ? '<p class="muted">役職はこの後で発表されます。まだ明かさずに語ってください（作り話でもOK）。</p>' : ''}
         <button id="revNext">語り終わったら、${rv.step + 1 < S.cards.length ? '次の写真へ' : (rv.step + 1 < rv.total ? '投票の集計へ' : '得点集計へ')}</button></div>`;
     } else {
-      h += `<p class="rv-wait">${esc(rv.owner_name)} さんが、被写体について、思い出を語っています</p>`;
-      if (isHost) h += `<p><button class="sub rv-host" id="revNext">次へ（ホスト）</button></p>`;
+      h += `<p class="rv-wait an" data-at="6400">${esc(rv.owner_name)} さんが、被写体について、思い出を語っています</p>`;
+      if (isHost) h += `<p class="an" data-at="6400"><button class="sub rv-host" id="revNext">次へ（ホスト）</button></p>`;
     }
   } else if (rv.kind === 'tally') {
     const list = (a) => (a && a.length)
@@ -576,9 +620,9 @@ function revealHtml() {
   } else {
     const title = rv.kind === 'wolf' ? '人狼' : '狐';
     h += `<h2 class="rv-title">${title}は……</h2>
-      ${rv.targets.map((t) => `<div class="rv-target"><div class="rv-name role ${rv.kind}">${esc(t.name)}</div>
-        <div>当てた人：${names(t.by)}</div></div>`).join('')}`;
-    if (isHost) h += `<p><button id="revNext">${rv.kind === 'wolf' && rv.step + 1 < rv.total ? '次へ（狐の発表）' : '得点集計へ'}</button></p>`;
+      ${rv.targets.map((t, i) => `<div class="rv-target an" data-at="${700 + i * 4600}"><div class="rv-name role ${rv.kind}">${slotHtml(t.name, 900 + i * 4600, 3500 + i * 4600, true)}</div>
+        <div class="an" data-at="${4400 + i * 4600}">当てた人：${names(t.by)}</div></div>`).join('')}`;
+    if (isHost) h += `<p class="an" data-at="${5200 + (rv.targets.length - 1) * 4600}"><button id="revNext">${rv.kind === 'wolf' && rv.step + 1 < rv.total ? '次へ（狐の発表）' : '得点集計へ'}</button></p>`;
   }
   return h + '</div>';
 }
