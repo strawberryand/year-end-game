@@ -192,6 +192,10 @@ async function boot() {
   subscribe();
   await reload();
   setInterval(() => reload(), 15000);   // 通知が届かなかったときの保険
+  setInterval(() => {   // 回答待ちの間は「回答済み」の表示を早めに更新（他人の回答は通知が届かないため）
+    const r = S.room;
+    if (r && r.phase === 'question' && S.questions.some((q) => q.idx === r.current_q && !q.revealed)) reload();
+  }, 4000);
 }
 
 // ===== QRコード表示（別タブ） =====
@@ -270,6 +274,11 @@ async function reload() {
       S.cards = await sel(sb.from('photo_cards').select('*').eq('room_id', rid).order('label'));
       S.questions = await sel(sb.from('questions').select('*').eq('room_id', rid).order('idx'));
       S.answers = await sel(sb.from('answers').select('*').eq('room_id', rid));
+      S.answered = [];
+      if (S.room.phase === 'question') {   // 誰が回答済みか（中身は公開まで見えない）
+        const { data, error } = await sb.rpc('answered_people', { p_room: rid });
+        S.answered = error ? null : [...(data || [])].sort();
+      }
       S.reveal = S.room.phase === 'reveal' ? await rpc('reveal_info', { p_room: rid }) : null;
       if (S.room.phase === 'result') {
         S.photos = await sel(sb.from('photos').select('*').eq('room_id', rid));
@@ -438,6 +447,12 @@ function renderInner() {
       }
     }
     h += `</section>`; cut('question');
+    if (cur && S.answered) {   // 入力欄とは別の枠にする（誰かが回答しても、入力中の欄を描き直さない）
+      const ans = new Set(S.answered);
+      h += `<section><div class="muted">回答済み（${playing.filter((p) => ans.has(p.person_id)).length} / ${playing.length}人）</div>
+        <div id="answered">${playing.map((p) => `<span class="pill ${ans.has(p.person_id) ? 'done' : ''}">${esc(nameOf(p.person_id))}${ans.has(p.person_id) ? ' ✓' : ''}</span>`).join('')}</div></section>`;
+      cut('answered');
+    }
   }
 
   // ----- 質問と回答の表 -----
