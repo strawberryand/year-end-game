@@ -135,12 +135,35 @@
   .sc .n { color: #8a5d12; } .sc .r.ok { color: #4f6d12; } .sc .r.tie { color: #9a6410; } .sc .r.miss { color: #b00020; }
   /* QRコードは読み取りやすいよう白地に */
   .qrbox svg { background: #fff; padding: 8px; border-radius: 6px; }
+  /* めくった瞬間の演出 */
+  #flip { position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(12,14,19,.98); cursor: pointer; }
+  #flip.on { display: flex; }
+  .flipbox { text-align: center; width: min(100%, 520px); }
+  .flipbox .fcard { display: inline-block; background: var(--card); color: var(--cardfg); border-radius: 4px; padding: 18px 26px; box-shadow: 0 8px 30px rgba(0,0,0,.7); animation: flipin .5s ease-out; }
+  .flipbox .fcard .t { font-size: 1.5rem; font-weight: bold; word-break: break-word; } .flipbox .fcard .w { color: var(--cardmuted); }
+  .flipbox .said { margin: 0 0 14px; font-size: 1.05rem; }
+  .flipbox .res { font-size: 2.4rem; font-weight: bold; margin-top: 16px; } .flipbox .fact { color: var(--fg); }
+  .flipbox .res.ok { color: var(--ok); } .flipbox .res.miss { color: var(--ng); } .flipbox .res.tie { color: var(--tie); }
+  .flipbox .lf { font-size: 1.2rem; margin-top: 8px; } .flipbox .lf b { color: #ff6b6b; }
+  @keyframes flipin { from { transform: perspective(700px) rotateY(90deg); opacity: .3; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .flipbox .fcard { animation: none; } }
+  .myturn { font-size: 1.5rem; font-weight: bold; color: var(--accent); margin: 6px 0; }
+  .nextme { display: inline-block; border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 2px 14px; margin: 4px 0; font-weight: bold; }
+  details.mini > summary { font-weight: normal; }
+  @media (max-width: 640px) {   /* スマホのプレイ中：カードを上に寄せる */
+    body.playing h1 { font-size: 1.15rem; margin: 0 0 6px; padding-bottom: 2px; }
+    body.playing section { padding: 8px 10px; margin-bottom: 8px; }
+    body.playing .status { gap: 0 14px; } body.playing .status .lab { display: inline; margin-right: 4px; }
+    body.playing .status .life { font-size: 1.1rem; } body.playing .status .big { font-size: 1.05rem; }
+    body.playing .turn p { margin: 4px 0; } body.playing .order { font-size: .85rem; } body.playing .event { font-size: 1rem; }
+  }
 </style>
 </head>
 <body>
 <div id="msg"></div>
 <h1>SHINKYO Order</h1>
 <div id="app">読み込み中…</div>
+<div id="flip" role="status" aria-live="assertive"></div>
 
 <script>
 // ===== 設定 =====
@@ -302,7 +325,56 @@ function render() {
     if (el.tagName === 'SELECT' && ![...el.options].some((o) => o.value === v)) continue;   // 選択肢から消えた値は戻さない
     el.value = v;
   }
+  restoreDraft();
   updateSum();
+  showFlip();
+}
+
+// めくった瞬間の演出：新しい宣言の結果を大きく見せる（自動で閉じる。押しても閉じる）
+let lastFlip, flipTimer = null;
+function closeFlip() { clearTimeout(flipTimer); $('flip').classList.remove('on'); $('flip').innerHTML = ''; }
+function showFlip() {
+  const room = S.room, ev = room && room.event;
+  const key = room ? room.id + ':' + (ev ? ev.round + '-' + ev.idx : '') : '';
+  const before = lastFlip; lastFlip = key;
+  if (before === undefined || before === key) return;   // 開いた直後（読み直し）は出さない
+  closeFlip();
+  if (!ev || ev.result === 'first') return;
+  const RES = { ok: '正解！', tie: '同点！ 当たり', miss: '残念、不正解' };
+  const rel = ev.result === 'tie' ? 'と同じでした' : ((ev.decl === 'up') === (ev.result === 'ok') ? 'より大きい' : 'より小さい') + 'カードでした';
+  const diff = (ev.result === 'miss' ? -1 : 0) + (ev.result === 'tie' ? 1 : 0) + (ev.bonus ? 1 : 0);
+  const last = room.phase === 'end';   // 最後の1枚：自分で「結果を見る」を押すまで残す
+  $('flip').innerHTML = `<div class="flipbox"><p class="said">${esc(nameOf(ev.person))} さんの宣言「<b>${DECL_JA[ev.decl]}</b>」</p>
+    <div class="fcard"><div class="t">${esc(ev.title)}</div><div class="w">${esc(nameOf(ev.person))}</div></div>
+    <div class="res ${ev.result}">${RES[ev.result]}</div>
+    <div class="fact">『${esc(ev.prev_title)}』${rel}</div>
+    ${ev.bonus ? `<div class="lf"><b>${ev.run}連続成功！</b></div>` : ''}
+    ${diff ? `<div class="lf">ライフ ${ev.life - diff} → <b>${ev.life}</b></div>` : ''}
+    ${last ? '<p style="margin-top:18px"><button id="toResult">結果を見る</button></p>' : ''}</div>`;
+  $('flip').classList.add('on');
+  $('flip').onclick = last ? null : closeFlip;
+  if (last) $('toResult').onclick = () => { closeFlip(); window.scrollTo(0, 0); };
+  else flipTimer = setTimeout(closeFlip, 2800);
+}
+
+// 登録の下書き（この端末の中だけに保存。登録したら消す）
+const draftKey = () => `soDraft:${S.room.id}:${S.me.person_id}`;
+let draftDone = '';
+function saveDraft() {
+  if (!S.room || S.room.phase !== 'entry' || !$('e_t1')) return;
+  if ((S.players.find((p) => p.person_id === S.me.person_id) || {}).entered) return;
+  const d = {}; for (let g = 1; g <= 5; g++) for (const k of ['t', 's', 'c']) d[k + g] = $('e_' + k + g).value;
+  try { localStorage.setItem(draftKey(), JSON.stringify(d)); } catch (e) {}
+}
+function clearDraft() { try { localStorage.removeItem(draftKey()); } catch (e) {} }
+function restoreDraft() {
+  if (!S.room || S.room.phase !== 'entry' || !$('e_t1') || draftDone === S.room.id) return;
+  draftDone = S.room.id;
+  if ((S.players.find((p) => p.person_id === S.me.person_id) || {}).entered) return clearDraft();
+  let d = null; try { d = JSON.parse(localStorage.getItem(draftKey()) || 'null'); } catch (e) {}
+  if (!d || !Object.values(d).some((v) => v)) return;
+  for (const [k, v] of Object.entries(d)) { const el = $('e_' + k); if (el && !el.value) el.value = v; }
+  flash('入力途中の内容を復元しました');
 }
 // 部品ごとに、中身が変わったところだけ差し替える（入力中のフォームを壊さない）
 function commit(parts) {
@@ -321,6 +393,7 @@ function commit(parts) {
 }
 
 function renderInner() {
+  document.body.classList.toggle('playing', !!(S.room && S.room.phase === 'play'));
   const me = S.me, room = S.room, isHost = me.is_host;
   const myRp = room && S.players.find((p) => p.person_id === me.person_id);
   const byName = (a, b) => nameOf(a.person_id).localeCompare(nameOf(b.person_id), 'ja');
@@ -328,24 +401,27 @@ function renderInner() {
   const amPlaying = myRp && myRp.status === 'playing';
   const parts = []; const add = (key, html) => parts.push([key, html]);
 
-  add('header', `<section><div class="row" style="justify-content:space-between">
-    <div><b>${esc(me.name)}</b> さん ${isHost ? '<span class="pill">ホスト</span>' : ''}
+  const who = `<b>${esc(me.name)}</b> さん ${isHost ? '<span class="pill">ホスト</span>' : ''}
       ${S.day.is_test ? '<span class="pill">テスト用</span>' : ''}
       ${room ? `<span class="pill">第${room.seq}ゲーム：${PHASE_JA[room.phase]}</span>` : ''}
       ${myRp && myRp.status === 'spectator' ? '<span class="pill">観戦中</span>' : ''}
-      ${myRp && myRp.status === 'left' ? '<span class="pill">途中で抜けました</span>' : ''}</div>
-    <div class="muted">引き継ぎコード：<b>${esc(me.code)}</b>（別の端末で入るときに使います）
-      <a class="btnlink" href="?day=${esc(dayId)}&showqr=1" target="_blank" rel="noopener">QRコードで表示</a></div></div>
-    <div class="muted"><a class="btnlink" style="margin-left:0" href="./?day=${esc(dayId)}">← ゲーム選択へ</a>
+      ${myRp && myRp.status === 'left' ? '<span class="pill">途中で抜けました</span>' : ''}`;
+  const code = `<div class="muted">引き継ぎコード：<b>${esc(me.code)}</b>（別の端末で入るときに使います）
+      <a class="btnlink" href="?day=${esc(dayId)}&showqr=1" target="_blank" rel="noopener">QRコードで表示</a></div>`;
+  const links = `<div class="muted"><a class="btnlink" style="margin-left:0" href="./?day=${esc(dayId)}">← ゲーム選択へ</a>
       招待リンク：<span id="link">${esc(location.origin + location.pathname + '?day=' + dayId)}</span>
-      <button class="sub" id="copyLink" style="padding:2px 8px;font-size:.85rem">コピー</button></div></section>`);
+      <button class="sub" id="copyLink" style="padding:2px 8px;font-size:.85rem">コピー</button></div>`;
+  // プレイ中はカードがすぐ見えるように、1行に畳む
+  add('header', room && room.phase === 'play'
+    ? `<section style="padding:6px 12px"><details class="mini"><summary>${who}</summary>${code}${links}</details></section>`
+    : `<section><div class="row" style="justify-content:space-between"><div>${who}</div>${code}</div>${links}</section>`);
 
   if (!room) {
     add('noroom', `<section>${isHost ? '<button id="newRoom">ゲームを作る</button>' : 'ホストがゲームを作るのを待っています…'}</section>`);
     add('rules', rulesHtml(true));
     commit(parts); bind(); return;
   }
-  add('steps', stepsHtml(room.phase));
+  if (room.phase !== 'play') add('steps', stepsHtml(room.phase));
 
   // ----- 待機 -----
   if (room.phase === 'lobby') {
@@ -377,10 +453,10 @@ function renderInner() {
   // ----- プレイ -----
   if (room.phase === 'play') {
     add('status', statusHtml(room));
-    const ev = eventHtml(room); if (ev) add('event', ev);
     if (room.stage === 'choose') add('choose', chooseHtml(room, isHost));
     if (room.stage === 'zero') add('zero', zeroHtml(room, isHost));
     if (room.stage === 'turn') add('turn', turnHtml(room));
+    const ev = eventHtml(room); if (ev) add('event', ev);   // 直前の結果（大きな演出のあとの控え）
     if (room.round_no > 0) add('line', `<section><h2>場の並び（ラウンド${room.round_no}：${esc(gname(room.genre))}）</h2>${lineHtml(room.round_no, room.stage === 'turn')}</section>`);
     if (amPlaying || (myRp && myRp.status === 'left')) add('mine', mineHtml());
     const pub = publicHtml(); if (pub) add('public', pub);
@@ -415,6 +491,8 @@ function renderInner() {
     add('host', h + '</section>');
   }
   commit(parts); bind();
+  const cur = room.phase === 'play' && room.stage === 'turn' && S.cards.find((c) => c.round_no === room.round_no && c.idx === room.turn_idx);
+  document.title = (cur && cur.person_id === me.person_id ? '【あなたの番】' : '') + 'SHINKYO Order';
 }
 
 // いまどの段階か
@@ -455,7 +533,7 @@ function updateSum() {
   let s = 0; for (let g = 1; g <= 5; g++) { const v = toInt($('e_s' + g).value); if (!isNaN(v)) s += v; }
   $('esum').textContent = s; $('esum').className = s === 100 ? 'good' : 'bad';
 }
-document.addEventListener('input', (e) => { if (e.target.id && e.target.id.startsWith('e_s')) updateSum(); });
+document.addEventListener('input', (e) => { if (/^e_[tsc]\d$/.test(e.target.id || '')) { updateSum(); saveDraft(); } });
 async function submitEntry() {
   const items = [], errs = [];
   for (let g = 1; g <= 5; g++) {
@@ -469,7 +547,7 @@ async function submitEntry() {
   $('eerr').innerHTML = errs.map((e) => '※ ' + esc(e)).join('<br>');
   if (errs.length) return flash('入力を確かめてください', 'e');
   await rpc('so_submit_entries', { p_room: S.room.id, p_items: items });
-  flash('登録しました'); await reload();
+  clearDraft(); flash('登録しました'); await reload();
 }
 
 // ライフ・連続・ラウンド
@@ -524,14 +602,15 @@ function turnHtml(room) {
   const cur = S.cards.find((c) => c.round_no === room.round_no && c.idx === room.turn_idx);
   const placed = S.cards.filter((c) => c.round_no === room.round_no && c.placed).sort((a, b) => b.idx - a.idx);
   const prev = placed[0];
-  const placedIdx = new Set(placed.map((c) => c.idx));
   let h = `<section class="turn"><p class="order">手番の順番：${order.map((p) => {
     const cls = p.turn_order === room.turn_idx ? 'now' : (p.turn_order < room.turn_idx ? 'past' : '');
     return `<span class="${cls}">${esc(nameOf(p.person_id))}${p.turn_order === room.turn_idx ? '（いま）' : ''}</span>`;
   }).join(' → ')}</p>`;
   if (!cur) return h + '<p class="muted">読み込み中…</p></section>';
   const mine = cur.person_id === S.me.person_id;
-  h += `<p class="who"><b>${esc(nameOf(cur.person_id))}</b> さんの番</p>
+  const next = order.find((p) => p.turn_order > room.turn_idx);
+  h += `${mine ? '<p class="myturn">あなたの番です</p>' : `<p class="who"><b>${esc(nameOf(cur.person_id))}</b> さんの番</p>`}
+    ${next && next.person_id === S.me.person_id ? '<div><span class="nextme">次はあなたの番です</span></div>' : ''}
     <div class="bigcard"><div class="g">${esc(gname(cur.genre))}</div><div class="t">${esc(cur.title)}</div>
     ${cur.comment ? `<div class="c"><span class="muted">心響ポイント：</span>${esc(cur.comment)}</div>` : ''}</div>`;
   if (!prev) {
@@ -603,9 +682,12 @@ function publicHtml() {
 // 終わったラウンドの並び
 function pastHtml(room, all) {
   const rs = S.rounds.filter((r) => all || r.round_no < room.round_no);   // プレイ中は、上に出している今のラウンド以外
+  if (all && room.round_no > 0 && !rs.some((r) => r.round_no === room.round_no) && S.cards.some((c) => c.round_no === room.round_no && c.placed)) {
+    rs.push({ round_no: room.round_no, genre: room.genre, cut: true });   // 途中で終わったラウンド
+  }
   if (!rs.length) return '';
   return `<section><details${all ? ' open' : ''}><summary>${all ? 'ラウンドごとの並び' : 'これまでのラウンドの並び'}</summary>
-    ${rs.map((r) => `<h3>ラウンド${r.round_no}：${esc(gname(r.genre))} ${r.success ? '<span class="ok">（成功）</span>' : '<span class="ng">（ライフ0あり）</span>'}</h3>${lineHtml(r.round_no, false)}`).join('')}
+    ${rs.map((r) => `<h3>ラウンド${r.round_no}：${esc(gname(r.genre))} ${r.cut ? '<span class="ng">（途中で終了）</span>' : r.success ? '<span class="ok">（成功）</span>' : '<span class="ng">（ライフ0あり）</span>'}</h3>${lineHtml(r.round_no, false)}`).join('')}
   </details></section>`;
 }
 // 結果
@@ -663,7 +745,24 @@ function allEntriesHtml() {
       const e = get(pid, i + 1); if (!e) return '<td></td>';
       const top = e.score === topScore(pid);
       return `<td class="${top ? 'top' : ''}"><span class="n">${top ? '★ ' : ''}${e.score}</span>　${esc(e.title)}${e.comment ? `<div class="muted">${esc(e.comment)}</div>` : ''}</td>`;
-    }).join('')}</tr>`).join('')}</table></div></section>`;
+    }).join('')}</tr>`).join('')}</table></div>
+    <div class="row" style="margin-top:10px"><button class="sub" id="copyAll">みんなの回答をコピー</button><button class="sub" id="csvAll">CSVで保存</button></div></section>`;
+}
+// みんなの回答の出力（コピー用の文章／CSV）
+function allRows() {
+  const people = [...new Set(S.entries.map((e) => e.person_id))].sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'ja'));
+  return people.map((pid) => ({ name: nameOf(pid), items: S.entries.filter((e) => e.person_id === pid).sort((a, b) => a.genre - b.genre)
+    .map((e) => ({ ...e, top: e.score === topScore(pid) })) }));
+}
+function allText() {
+  return '【SHINKYO Order】みんなの心に響いたもの\n' + allRows().map((p) => `\n■ ${p.name}\n` + p.items.map((e) =>
+    `${e.top ? '★' : '・'}${gname(e.genre)}：${e.title}（${e.score}）${e.comment ? '\n　' + e.comment : ''}`).join('\n')).join('\n');
+}
+function allCsv() {
+  const q = (v) => { let t = String(v ?? ''); if (/^[=+\-@]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };   // 表計算ソフトで数式と解釈されないように
+  const rows = [['名前', 'ジャンル', '心に響いたもの', '心響度', 'No.1', '心響ポイント'].map(q).join(',')];
+  for (const p of allRows()) for (const e of p.items) rows.push([q(p.name), q(gname(e.genre)), q(e.title), e.score, q(e.top ? '★' : ''), q(e.comment)].join(','));
+  return '\ufeff' + rows.join('\r\n') + '\r\n';
 }
 
 // ルール説明
@@ -711,6 +810,16 @@ function bind() {
   on('start', async () => { await rpc('so_start', { p_room: rid }); await reload(); });
   on('leave', async () => { setLeft(rid, true); await rpc('so_leave_room', { p_room: rid }); flash('このゲームは見学にしました'); await reload(); });
   on('rejoin', async () => { setLeft(rid, false); await rpc('so_join_room', { p_room: rid }); await reload(); });
+  on('copyAll', async () => {
+    try { await navigator.clipboard.writeText(allText()); flash('みんなの回答をコピーしました'); }
+    catch (e) { flash('コピーできませんでした。CSVで保存をお試しください', 'e'); }
+  });
+  on('csvAll', async () => {
+    const a = document.createElement('a'), d = new Date(S.room.created_at), z = (n) => String(n).padStart(2, '0');
+    a.href = URL.createObjectURL(new Blob([allCsv()], { type: 'text/csv;charset=utf-8' }));
+    a.download = `SHINKYO_Order_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${S.room.seq}.csv`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  });
   on('submitEntry', submitEntry);
   on('skip', async () => { if (!confirm('まだ登録していない人を観戦者にして始めますか？')) return; flash(await rpc('so_host_skip', { p_room: rid })); await reload(); });
   on('botEntry', async () => { flash(await rpc('so_bot_act', { p_room: rid, p_all: false })); await reload(); });
