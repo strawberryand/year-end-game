@@ -104,6 +104,7 @@
   /* 答え合わせの演出：順番が来るまで隠しておく（場所は先に空けておく） */
   .an { visibility:hidden; opacity:0; transform:translateY(8px); }
   .an.in { visibility:visible; opacity:1; transform:none; transition:opacity .45s, transform .45s; }
+  .rv-detail { font-size:1.15rem; line-height:1.5; word-break:break-word; }
   .slot { display:inline-block; } .slot.roll { min-width:4em; color:var(--muted); }
   .slot.land { animation:land .45s ease-out; }
   @keyframes land { 0% { transform:scale(1.7); opacity:.2; } 60% { transform:scale(.95); } 100% { transform:none; opacity:1; } }
@@ -407,11 +408,15 @@ function renderInner() {
     cut('submit-status');
     if (amPlaying) {
       h += `<section>
-        ${S.myPhoto ? `<div class="ok">提出済み：${esc(placeName(S.myPhoto.place))}（全員がそろうまで出し直せます）</div><div class="preview">${imgHtml(S.myPhoto.path)}</div>` : ''}
+        ${S.myPhoto ? `<div class="ok">提出済み：${esc(placeName(S.myPhoto.place))}${S.myPhoto.detail ? '／' + esc(S.myPhoto.detail) : ''}（全員がそろうまで出し直せます）</div><div class="preview">${imgHtml(S.myPhoto.path)}</div>` : ''}
         <p class="muted">位置情報は提出時に自動で削除するコードになっていますが、念のため手動で削除しておくことを推奨します。</p>
         <div class="row" style="margin-top:8px"><input type="file" id="file" accept="image/*"></div>
         <div class="preview" id="pv"></div>
-        <div class="row" style="margin-top:8px">${placeSelectHtml('place', S.myPhoto && S.myPhoto.place)}<button id="submitPhoto">提出</button></div>
+        <div class="row" style="margin-top:8px">${placeSelectHtml('place', S.myPhoto && S.myPhoto.place)}</div>
+        <div style="margin-top:10px"><label for="detail"><b>詳細（任意）</b>：場所なら施設名や地名、食べ物なら料理名や店名</label>
+          <input type="text" id="detail" maxlength="60" style="width:100%;margin-top:4px" value="${esc((S.myPhoto && S.myPhoto.detail) || '')}">
+          <div class="muted">答え合わせで公開されます。それまでほかの参加者には見えません。</div></div>
+        <div class="row" style="margin-top:10px"><button id="submitPhoto">提出</button></div>
         <pre class="log" id="plog" hidden></pre></section>`;
       cut('submit-form');
     }
@@ -516,7 +521,7 @@ function renderInner() {
     const ownerByPath = Object.fromEntries(S.photos.map((p) => [p.path, p]));
     add('cards', `<section><h2>今回の写真</h2><div class="cards small">${S.cards.map((c) => {
       const ph = ownerByPath[c.path];
-      return `<div class="card"><div class="lab">${esc(c.label)}</div>${imgHtml(c.path)}${ph ? `<div class="body"><b>${esc(nameOf(ph.person_id))}</b>（${ROLE_JA[(S.roles.find((r) => r.person_id === ph.person_id) || {}).role] || ''}）<br>${esc(placeName(ph.place))}</div>` : ''}</div>`;
+      return `<div class="card"><div class="lab">${esc(c.label)}</div>${imgHtml(c.path)}${ph ? `<div class="body"><b>${esc(nameOf(ph.person_id))}</b>（${ROLE_JA[(S.roles.find((r) => r.person_id === ph.person_id) || {}).role] || ''}）<br>${esc(placeName(ph.place))}${ph.detail ? '<br>' + esc(ph.detail) : ''}</div>` : ''}</div>`;
     }).join('')}</div></section>`);
     if (S.questions.some((q) => q.revealed)) add('qa', qaHtml());
   } else { h += dayScoresHtml(); cut('day'); }
@@ -597,16 +602,17 @@ function revealHtml() {
       <div class="rv-ans">
         <div>持ち主：<b>${slotHtml(rv.owner_name, 900, 2900, true)}</b> さん</div>
         <div>場所：<b>${slotHtml(placeName(rv.place), 0, 4500)}</b></div>
+        ${rv.detail ? `<div class="rv-detail an" data-at="5400">${esc(rv.detail)}</div>` : ''}
       </div>
-      <table class="rv-hit an" data-at="5600"><tr><th>持ち主を当てた人</th><td>${names(rv.owner_correct)}</td></tr>
+      <table class="rv-hit an" data-at="6400"><tr><th>持ち主を当てた人</th><td>${names(rv.owner_correct)}</td></tr>
         <tr><th>場所を当てた人</th><td>${names(rv.place_correct)}</td></tr></table>`;
     if (mine) {
-      h += `<div class="rv-lead an" data-at="6400"><p>被写体について、思い出を自由に語ってください。</p>
+      h += `<div class="rv-lead an" data-at="7200"><p>被写体について、思い出を自由に語ってください。</p>
         ${myRole === 'wolf' || myRole === 'fox' ? '<p class="muted">役職はこの後で発表されます。まだ明かさずに語ってください（作り話でもOK）。</p>' : ''}
         <button id="revNext">語り終わったら、${rv.step + 1 < S.cards.length ? '次の写真へ' : (rv.step + 1 < rv.total ? '投票の集計へ' : '得点集計へ')}</button></div>`;
     } else {
-      h += `<p class="rv-wait an" data-at="6400">${esc(rv.owner_name)} さんが、被写体について、思い出を語っています</p>`;
-      if (isHost) h += `<p class="an" data-at="6400"><button class="sub rv-host" id="revNext">次へ（ホスト）</button></p>`;
+      h += `<p class="rv-wait an" data-at="7200">${esc(rv.owner_name)} さんが、被写体について、思い出を語っています</p>`;
+      if (isHost) h += `<p class="an" data-at="7200"><button class="sub rv-host" id="revNext">次へ（ホスト）</button></p>`;
     }
   } else if (rv.kind === 'tally') {
     const list = (a) => (a && a.length)
@@ -634,7 +640,7 @@ function rulesHtml(open) {
     <h3>ゲームの流れ</h3>
     <ol class="steps" style="color:var(--fg)">
       <li style="color:var(--fg)">役職（村人・人狼・狐）がこっそり配られます。</li>
-      <li style="color:var(--fg)">役職に応じた写真を1枚と、その場所の地名（国内は都道府県、海外は国名）を提出します。</li>
+      <li style="color:var(--fg)">役職に応じた写真を1枚と、その場所の地名（国内は都道府県、海外は国名）、詳細（任意。施設名や料理名など。答え合わせで公開）を提出します。</li>
       <li style="color:var(--fg)">全員の写真がシャッフルされ、A・B・C…の記号付きで公開されます（誰の写真かは伏せられます）。</li>
       <li style="color:var(--fg)">1人ずつ順番に、全員へ質問をします（例：「いつ行きましたか？」「東京より北ですか？」）。質問者も含めて全員が<b>自分の写真について</b>答え、回答は全員そろってから名前付きで一斉に公開されます。</li>
       <li style="color:var(--fg)">質問が一巡したら推理タイム。各写真の投稿者と地名、そして人狼と狐が誰かを答えます。</li>
@@ -867,13 +873,14 @@ async function previewPhoto() {
 async function submitPhoto() {
   if (!prepared && !S.myPhoto) return flash('写真を選んでください', 'e');
   const place = $('place').value; if (!place) return flash('地名を選んでください', 'e');
+  const detail = $('detail').value.trim();   // 任意
   let path = S.myPhoto && S.myPhoto.path;
   if (prepared) {
     path = `${S.room.id}/${crypto.randomUUID()}.jpg`;
     const { error } = await sb.storage.from(BUCKET).upload(path, prepared, { contentType: 'image/jpeg', upsert: false });
     if (error) return flash('アップロード失敗：' + error.message, 'e');
   }
-  await rpc('submit_photo', { p_room: S.room.id, p_path: path, p_place: place });
+  await rpc('submit_photo', { p_room: S.room.id, p_path: path, p_place: place, p_detail: detail });
   prepared = null; flash('提出しました'); await reload();
 }
 
