@@ -104,6 +104,7 @@
   /* 答え合わせの演出：順番が来るまで隠しておく（場所は先に空けておく） */
   .an { visibility:hidden; opacity:0; transform:translateY(8px); }
   .an.in { visibility:visible; opacity:1; transform:none; transition:opacity .45s, transform .45s; }
+  .mapbox iframe { display:block; width:100%; height:min(70vh, 640px); border:0; margin:8px 0 4px; }
   .rv-detail { font-size:1.15rem; line-height:1.5; word-break:break-word; }
   .slot { display:inline-block; } .slot.roll { min-width:4em; color:var(--muted); }
   .slot.land { animation:land .45s ease-out; }
@@ -466,6 +467,13 @@ function renderInner() {
         <div id="answered">${playing.map((p) => `<span class="pill ${ans.has(p.person_id) ? 'done' : ''}">${esc(nameOf(p.person_id))}${ans.has(p.person_id) ? ' ✓' : ''}</span>`).join('')}</div></section>`;
       cut('answered');
     }
+  }
+
+  // ----- 地図（折りたたみ。開いたときに読み込む。中身は map.html） -----
+  if (['question', 'guess'].includes(room.phase)) {
+    add('map', `<section><details class="mapbox" ontoggle="const f = this.querySelector('iframe'); if (this.open && !f.src) f.src = 'map.html';"><summary>地図を見る（日本・世界）</summary>
+      <iframe title="日本地図と世界地図"></iframe>
+      <div style="text-align:right"><a href="map.html" target="_blank" rel="noopener">別のタブで開く</a></div></details></section>`);
   }
 
   // ----- 質問と回答の表 -----
