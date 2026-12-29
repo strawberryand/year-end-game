@@ -77,6 +77,8 @@
   .decl button { font-size: 1.2rem; padding: 12px 26px; min-width: 9em; }
   .lead { max-width: 560px; margin: 6px auto 0; padding: 12px; border: 2px solid var(--accent); border-radius: 8px; background: var(--sheet); }
   .wait { font-size: 1.1rem; color: var(--accent); }
+  .vote { text-align: center; } .vote .cnt { font-size: .95rem; margin-top: 2px; }
+  button.voteGenre[aria-pressed=true] { background: var(--accent); color: var(--onaccent); }
   .genres { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
   .zero { text-align: center; } .zero .big { font-size: 1.8rem; color: var(--ng); font-weight: bold; }
   /* 登録 */
@@ -197,7 +199,7 @@ async function sel(query) {
 // ===== 状態 =====
 const params = new URLSearchParams(location.search);
 let dayId = params.get('day');
-const S = { me: null, day: null, people: [], room: null, players: [], cards: [], rounds: [], entries: [], scores: [] };
+const S = { me: null, day: null, people: [], room: null, players: [], cards: [], rounds: [], entries: [], scores: [], votes: [] };
 const nameOf = (pid) => (S.people.find((p) => p.id === pid) || {}).name || '？';
 const leftRooms = () => { try { return JSON.parse(sessionStorage.getItem('soLeftRooms') || '[]'); } catch (e) { return []; } };
 function setLeft(rid, left) {
@@ -279,7 +281,7 @@ let reloadTimer = null, loading = false, again = false;
 function scheduleReload() { clearTimeout(reloadTimer); reloadTimer = setTimeout(reload, 300); }
 function subscribe() {
   const ch = sb.channel('order-' + dayId);
-  for (const t of ['so_rooms', 'so_players', 'so_cards', 'so_rounds', 'people']) {
+  for (const t of ['so_rooms', 'so_players', 'so_cards', 'so_rounds', 'so_votes', 'people']) {
     ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, scheduleReload);
   }
   ch.subscribe();
@@ -303,6 +305,7 @@ async function reload() {
       }
       S.cards = await sel(sb.from('so_cards').select('*').eq('room_id', rid));
       S.rounds = await sel(sb.from('so_rounds').select('*').eq('room_id', rid).order('round_no'));
+      S.votes = S.room.phase === 'play' && S.room.stage === 'choose' ? await sel(sb.from('so_votes').select('person_id,genre').eq('room_id', rid)) : [];
       S.entries = await sel(sb.from('so_entries').select('*').eq('room_id', rid));   // 自分の分だけ（終了後は全員分）
       S.scores = S.room.phase === 'end' ? await rpc('so_scores', { p_room: rid }) : [];
     }
@@ -327,9 +330,18 @@ function render() {
   }
   restoreDraft();
   updateSum();
+  updateVotes();
+  announceGenre();
   showFlip();
 }
 
+// ジャンルが決まったら知らせる
+let lastRound;
+function announceGenre() {
+  const r = S.room, key = r ? r.id + ':' + r.round_no : '';
+  if (lastRound !== undefined && lastRound !== key && r && r.phase === 'play' && r.round_no > 0) flash(`ラウンド${r.round_no}は「${gname(r.genre)}」です`);
+  lastRound = key;
+}
 // めくった瞬間の演出：新しい宣言の結果を大きく見せる（自動で閉じる。押しても閉じる）
 let lastFlip, flipTimer = null;
 function closeFlip() { clearTimeout(flipTimer); $('flip').classList.remove('on'); $('flip').innerHTML = ''; }
@@ -453,7 +465,7 @@ function renderInner() {
   // ----- プレイ -----
   if (room.phase === 'play') {
     add('status', statusHtml(room));
-    if (room.stage === 'choose') add('choose', chooseHtml(room, isHost));
+    if (room.stage === 'choose') add('choose', chooseHtml(room, isHost, amPlaying));
     if (room.stage === 'zero') add('zero', zeroHtml(room, isHost));
     if (room.stage === 'turn') add('turn', turnHtml(room));
     const ev = eventHtml(room); if (ev) add('event', ev);   // 直前の結果（大きな演出のあとの控え）
@@ -578,15 +590,28 @@ function eventHtml(room) {
   return `<section class="event ${cls}">${t}</section>`;
 }
 // ジャンル選び（ラウンドの合間）
-function chooseHtml(room, isHost) {
+// 票数と自分の選択は updateVotes() が書き換える（ボタンを描き直すと、押した瞬間と重なって反応しないことがあるため）
+function chooseHtml(room, isHost, canVote) {
   const used = new Set(S.rounds.map((r) => r.genre));
   const left = GENRES.map((g, i) => i + 1).filter((g) => !used.has(g));
-  const head = room.round_no === 0 ? '最初のジャンル' : `ラウンド${room.round_no}が終わりました。次のジャンル`;
-  if (!isHost) return `<section class="turn"><p class="wait">${head}を、ホストが選んでいます…</p></section>`;
-  return `<section class="turn"><h2>${head}を選んでください</h2>
-    <div class="genres">${left.map((g) => `<button class="pickGenre" data-g="${g}">${esc(gname(g))}</button>`).join('')}</div>
-    ${room.round_no >= 1 ? `<p style="margin-top:14px"><button class="warn" id="endNow">ここで終了（結果へ）</button></p>
-      <p class="muted">時間が足りないときは、ここで終了できます。ライフが残っていれば成功です。</p>` : ''}</section>`;
+  const done = room.round_no >= 1 ? `<p class="muted">ラウンド${room.round_no}が終わりました</p>` : '';
+  const end = isHost && room.round_no >= 1 ? `<p style="margin-top:14px"><button class="warn" id="endNow">ここで終了（結果へ）</button></p>
+      <p class="muted">時間が足りないときは、ここで終了できます。ライフが残っていれば成功です。</p>` : '';
+  if (left.length === 1) {   // 最後の1つは投票せず、ホストが始める
+    return `<section class="turn">${done}<h2>最後のジャンル：${esc(gname(left[0]))}</h2>
+      ${isHost ? `<button class="pickGenre" data-g="${left[0]}">ラウンド5を始める</button>` : '<p class="wait">ホストが始めるのを待っています…</p>'}${end}</section>`;
+  }
+  return `<section class="turn">${done}<h2>${room.round_no === 0 ? '最初' : '次'}に語りたいジャンルに投票</h2>
+    <div class="genres">${left.map((g) => `<div class="vote"><button class="sub voteGenre" data-g="${g}" aria-pressed="false"${canVote ? '' : ' disabled'}>${esc(gname(g))}</button><div class="cnt" data-g="${g}">0票</div></div>`).join('')}</div>
+    <p class="muted" id="voteSum"></p>${end}</section>`;
+}
+function updateVotes() {
+  if (!document.querySelector('.voteGenre')) return;
+  const mine = (S.votes.find((v) => v.person_id === S.me.person_id) || {}).genre;
+  document.querySelectorAll('.voteGenre').forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.g) === mine));
+  document.querySelectorAll('.cnt').forEach((c) => { c.textContent = S.votes.filter((v) => v.genre === Number(c.dataset.g)).length + '票'; });
+  const n = S.players.filter((p) => p.status === 'playing').length;
+  $('voteSum').textContent = `${S.votes.length} / ${n}人が投票　過半数（${Math.floor(n / 2) + 1}票）か、全員の投票で決まります。決まるまで変えられます。` + (S.votes.length >= n ? '　いまは同数です。' : '');
 }
 // ライフ0
 function zeroHtml(room, isHost) {
@@ -773,7 +798,7 @@ function rulesHtml(open) {
     <p>5つのジャンル（${GENRES.join('／')}）それぞれで、今年心に響いたものを1つずつ挙げ、心響度を合計100になるように振り分けます（それぞれ1以上）。該当がなければ、ジャンル外の紹介したいものでもOKです。</p>
     <h3>ラウンドの流れ</h3>
     <ol>
-      <li>ホストがジャンルを1つ選ぶと、ラウンドが始まります（全5ラウンド。手番の順番は毎回ランダム）。</li>
+      <li>次に遊ぶジャンルを全員の投票で選ぶと、ラウンドが始まります（全5ラウンド。手番の順番は毎回ランダム）。</li>
       <li>最初の人は、そのジャンルのカードを場に出します。作品名と心響ポイントが公開されます（心響度は伏せたまま）。</li>
       <li>2人目からは、自分のカードの心響度が<b>1つ前の人のカードより大きいか小さいか</b>を宣言します。宣言の前に、みんなと相談してOK。ただし自分の数字は言わないでください（ほのめかすのはOK）。最後に決めるのは手番の人です。</li>
       <li>宣言するとカードがめくられ、場の並び（小さい順）のどこに入ったかと、正解かどうかが分かります。数字は伏せたままです。</li>
@@ -825,6 +850,14 @@ function bind() {
   on('botEntry', async () => { flash(await rpc('so_bot_act', { p_room: rid, p_all: false })); await reload(); });
   on('botOne', async () => { flash(await rpc('so_bot_act', { p_room: rid, p_all: false })); await reload(); });
   on('botAll', async () => { flash(await rpc('so_bot_act', { p_room: rid, p_all: true })); await reload(); });
+  document.querySelectorAll('.voteGenre').forEach((b) => {
+    b.onclick = async () => {
+      const g = Number(b.dataset.g);
+      S.votes = [...S.votes.filter((v) => v.person_id !== S.me.person_id), { person_id: S.me.person_id, genre: g }]; lastSig = ''; updateVotes();   // 押したらすぐ反映
+      try { await rpc('so_vote', { p_room: rid, p_genre: g }); } catch (e) { console.error(e); }
+      await reload();
+    };
+  });
   document.querySelectorAll('.pickGenre').forEach((b) => {
     b.onclick = async () => {
       document.querySelectorAll('.pickGenre').forEach((x) => { x.disabled = true; });
