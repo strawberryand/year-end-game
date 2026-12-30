@@ -402,7 +402,7 @@ function renderInner() {
       <p class="muted">人狼 ${wc}人・狐 ${fc}人（最低 ${wc + fc + 2}人で開始できます）</p>`;
     if (isHost) {
       h += `<div class="row"><label>人狼 <select id="wc">${[0, 1, 2, 3, 4, 5].map((n) => `<option${n === wc ? ' selected' : ''}>${n}</option>`).join('')}</select> 人</label>
-        <label>狐 <select id="fc">${[0, 1, 2, 3].map((n) => `<option${n === fc ? ' selected' : ''}>${n}</option>`).join('')}</select> 人</label></div>
+        <label>狐 <select id="fc">${[0, 1].map((n) => `<option${n === fc ? ' selected' : ''}>${n}</option>`).join('')}</select> 人</label></div>
         ${S.day.is_test ? `<div class="row" style="margin-top:8px"><label>ボット <input type="text" id="nb" value="7" size="2"> 人</label><button class="sub" id="addBots">追加</button></div>` : ''}
         <p><button id="start">ゲーム開始</button></p>`;
     } else if (myRp) {
