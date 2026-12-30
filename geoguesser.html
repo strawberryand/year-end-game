@@ -105,6 +105,7 @@
   .an { visibility:hidden; opacity:0; transform:translateY(8px); }
   .an.in { visibility:visible; opacity:1; transform:none; transition:opacity .45s, transform .45s; }
   .mapbox iframe { display:block; width:100%; height:min(70vh, 640px); border:0; margin:8px 0 4px; }
+  .cards.memory { grid-template-columns:repeat(auto-fill, minmax(min(240px, 100%), 1fr)); }
   .rv-detail { font-size:1.15rem; line-height:1.5; word-break:break-word; }
   .slot { display:inline-block; } .slot.roll { min-width:4em; color:var(--muted); }
   .slot.land { animation:land .45s ease-out; }
@@ -203,6 +204,7 @@ async function boot() {
   setInterval(() => reload(), 15000);   // 通知が届かなかったときの保険
   setInterval(() => {   // 回答待ちの間は「回答済み」の表示を早めに更新（他人の回答は通知が届かないため）
     const r = S.room;
+    if (r && r.phase === 'result' && S.memories && !document.hidden) reload();
     if (r && r.phase === 'question' && S.questions.some((q) => q.idx === r.current_q && !q.revealed)) reload();
   }, 4000);
 }
@@ -292,6 +294,9 @@ async function reload() {
       if (S.room.phase === 'result') {
         S.photos = await sel(sb.from('photos').select('*').eq('room_id', rid));
         S.scores = await rpc('room_scores', { p_room: rid });
+        const { data: mem, error: memErr } = await sb.from('memory_photos').select('*').eq('room_id', rid);   // 思い出の写真（SQL未適用なら欄を出さない）
+        S.memories = memErr ? null : (mem || []).sort((a, b) => (a.person_id < b.person_id ? -1 : 1));
+        if (S.memories && S.memories.length) await signUrls(S.memories.map((m) => m.path));
       }
       S.dayScores = await rpc('day_scores', { p_day: dayId });
       await signUrls([...S.cards.map((c) => c.path), S.myPhoto && S.myPhoto.path].filter(Boolean));
@@ -524,6 +529,19 @@ function renderInner() {
   if (room.phase === 'result') {
     add('result', resultRankHtml(room));
     add('titles', titlesHtml());
+    if (S.memories) {
+      const role = (S.roles.find((r) => r.person_id === me.person_id) || {}).role, mine = S.memories.find((m) => m.person_id === me.person_id);
+      add('memory', `<section><h2>人狼・狐の思い出の写真</h2>${S.memories.length ? `<div class="cards memory">${S.memories.map((m) =>
+        `<div class="card">${imgHtml(m.path)}<div class="body"><b>${esc(nameOf(m.person_id))}</b>${m.comment ? '<br>' + esc(m.comment) : ''}</div></div>`).join('')}</div>`
+        : '<p class="muted">人狼・狐だった人は、ここで本当の思い出の写真を紹介できます。</p>'}</section>`);
+      if (['wolf', 'fox'].includes(role)) {
+        add('memform', `<section><h2>${mine ? '紹介した写真を差し替える' : 'あなたの思い出の写真を紹介しませんか？'}</h2>
+          <p class="muted">得点には関係ありません。今年行った場所や食べたものなど、語りたい1枚をどうぞ。</p>
+          <input type="file" id="file" accept="image/*"><div id="pv" class="preview"></div><pre class="log" id="plog" hidden></pre>
+          <div style="margin-top:8px"><label for="memc">どこの写真か、ひとこと（任意）</label><input type="text" id="memc" maxlength="100" style="width:100%;margin-top:4px" value="${esc((mine && mine.comment) || '')}"></div>
+          <p><button id="shareMem">${mine ? '更新する' : '紹介する'}</button></p></section>`);
+      }
+    }
     add('day', dayRankHtml());
     if (isHost) add('next', '<section><button id="newRoom">次のゲームを作る</button></section>');
     const ownerByPath = Object.fromEntries(S.photos.map((p) => [p.path, p]));
@@ -772,6 +790,7 @@ function bindPhase() {
   on('revNext', async () => { await rpc('reveal_next', { p_room: rid }); await reload(); });
   if ($('file')) $('file').onchange = previewPhoto;
   on('submitPhoto', submitPhoto);
+  on('shareMem', shareMemory);
 }
 
 // 推理の入力チェック（問題があれば文言の一覧を返す）
@@ -877,6 +896,19 @@ async function previewPhoto() {
     prepared = blob;
     $('pv').innerHTML = `<img src="${URL.createObjectURL(blob)}" alt="">`;
   } catch (e) { log.textContent = 'この写真は読み込めませんでした：' + (e.message || e); }
+}
+// ゲーム終了後：人狼・狐だった人の思い出の写真
+async function shareMemory() {
+  const mine = (S.memories || []).find((m) => m.person_id === S.me.person_id);
+  if (!prepared && !mine) return flash('写真を選んでください', 'e');
+  let path = mine && mine.path;
+  if (prepared) {
+    path = `${S.room.id}/memory/${crypto.randomUUID()}.jpg`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, prepared, { contentType: 'image/jpeg', upsert: false });
+    if (error) return flash('アップロード失敗：' + error.message, 'e');
+  }
+  await rpc('share_memory', { p_room: S.room.id, p_path: path, p_comment: $('memc').value.trim() });
+  prepared = null; $('file').value = ''; $('pv').innerHTML = ''; $('plog').hidden = true; flash('紹介しました'); await reload();
 }
 async function submitPhoto() {
   if (!prepared && !S.myPhoto) return flash('写真を選んでください', 'e');
