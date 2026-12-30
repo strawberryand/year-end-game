@@ -320,6 +320,13 @@ function imgHtml(path) {
 
 // ===== 画面 =====
 let lastSig = '';
+let countWant = null, countSave = Promise.resolve();   // ホストが選んだ人狼・狐の人数（保存が済むまで）
+function saveCounts() {   // 送信は1つずつ順番に。常に最後に選んだ数を送る
+  return countSave = countSave.catch(() => {}).then(async () => {
+    const c = countWant; if (!c || !S.room || c.rid !== S.room.id) return;
+    await rpc('set_role_counts', { p_room: c.rid, p_wolves: c.w, p_foxes: c.f });
+  });
+}
 function render() {
   // 中身が変わっていなければ描き直さない（入力中の内容を守る）
   const sig = JSON.stringify([S, [...urlCache.keys()]]);
@@ -388,13 +395,14 @@ function renderInner() {
 
   // ----- 待機 -----
   if (room.phase === 'lobby') {
+    if (countWant && (countWant.rid !== room.id || (countWant.w === room.wolf_count && countWant.f === room.fox_count))) countWant = null;   // 保存済み
+    const wc = countWant ? countWant.w : room.wolf_count, fc = countWant ? countWant.f : room.fox_count;
     h += `<section><h2>参加者（${playing.length}人）</h2>
       <div>${playing.map((p) => `<span class="pill">${esc(nameOf(p.person_id))}</span>`).join('')}</div>
-      <p class="muted">人狼 ${room.wolf_count}人・狐 ${room.fox_count}人（最低 ${room.wolf_count + room.fox_count + 2}人で開始できます）</p>`;
+      <p class="muted">人狼 ${wc}人・狐 ${fc}人（最低 ${wc + fc + 2}人で開始できます）</p>`;
     if (isHost) {
-      h += `<div class="row"><label>人狼 <input type="text" id="wc" value="${room.wolf_count}" size="2"></label>
-        <label>狐 <input type="text" id="fc" value="${room.fox_count}" size="2"></label>
-        <button class="sub" id="setCounts">人数を変更</button></div>
+      h += `<div class="row"><label>人狼 <select id="wc">${[0, 1, 2, 3, 4, 5].map((n) => `<option${n === wc ? ' selected' : ''}>${n}</option>`).join('')}</select> 人</label>
+        <label>狐 <select id="fc">${[0, 1, 2, 3].map((n) => `<option${n === fc ? ' selected' : ''}>${n}</option>`).join('')}</select> 人</label></div>
         ${S.day.is_test ? `<div class="row" style="margin-top:8px"><label>ボット <input type="text" id="nb" value="7" size="2"> 人</label><button class="sub" id="addBots">追加</button></div>` : ''}
         <p><button id="start">ゲーム開始</button></p>`;
     } else if (myRp) {
@@ -771,9 +779,14 @@ function bindCommon() {
 }
 function bindPhase() {
   const rid = S.room && S.room.id;
-  on('setCounts', async () => { await rpc('set_role_counts', { p_room: rid, p_wolves: Number($('wc').value), p_foxes: Number($('fc').value) }); await reload(); });
+  // 人狼・狐の人数：選んだ時点で保存する。保存が済むまでは、画面の更新で元の数に戻らないよう countWant に覚えておく
+  ['wc', 'fc'].forEach((id) => { if ($(id)) $(id).onchange = async () => {
+    const want = countWant = { rid, w: Number($('wc').value), f: Number($('fc').value) };
+    try { await saveCounts(); if (countWant === want) flash(`人狼${want.w}人・狐${want.f}人にしました`); } catch (e) { console.error(e); if (countWant === want) countWant = null; }
+    await reload();
+  }; });
   on('addBots', async () => { await rpc('add_bots', { p_room: rid, p_n: Number($('nb').value) }); await reload(); });
-  on('start', async () => { await rpc('start_room', { p_room: rid }); await reload(); });
+  on('start', async () => { await saveCounts(); await rpc('start_room', { p_room: rid }); await reload(); });
   on('leave', async () => { setLeft(rid, true); await rpc('leave_room', { p_room: rid }); flash('このゲームは見学にしました'); await reload(); });
   on('rejoin', async () => { setLeft(rid, false); await rpc('join_room', { p_room: rid }); await reload(); });
   on('skip', async () => { if (!confirm('待ちをスキップしますか？')) return; flash(await rpc('host_skip', { p_room: rid })); await reload(); });
